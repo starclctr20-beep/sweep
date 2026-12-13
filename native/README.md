@@ -20,7 +20,7 @@ Requires Xcode Command Line Tools. If the default SDK and `swiftc` versions disa
 - Uninstall apps from `/Applications` + `~/Applications`, find leftovers by Bundle ID / name / containers / LaunchAgents, move them to Trash together.
 - Leftover scan for orphaned containers/caches/preferences.
 - Space analysis (Library, Applications, Documents, Downloads, Pictures, Movies, Music, Desktop) and large files (1 GB / 500 MB / 100 MB thresholds).
-- Settings: auto scan, confirm list, undo window, exclusions, big-file threshold.
+- Settings: auto scan, confirm list, undo window, exclusions, big-file threshold; “Check for updates” reads the latest GitHub Release (opens the download page).
 
 ## Safety
 

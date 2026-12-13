@@ -554,6 +554,7 @@
           ${S.setSection === 'about' ? `
             <div class="group-t">关于</div>
             ${setRow('Sweep', '版本 ' + (S.boot?.settings?.version || '1.0.0') + ' · Apache-2.0', `<span class="tag n">个人非商用</span>`)}
+            ${setRow('检查更新', '从 GitHub Releases 读取最新版本', `<button class="tbtn" data-check-update>检查</button>`)}
             ${setRow('完全磁盘访问', S.boot?.permission ? '已授权，扫描结果完整' : '未授权，部分目录会被跳过', `<button class="btn line" data-act="privacy">${S.boot?.permission ? '已开启' : '去授权'}</button>`)}
             ${setRow('本地运行', '零遥测、不上传、不读文件内容', `<span class="tag g">本机</span>`)}
           ` : ''}
@@ -587,9 +588,20 @@
 
   // ---------- events ----------
   document.addEventListener('click', async e => {
-    const t = e.target.closest('[data-route],[data-toggle-cat],[data-goto-clean],[data-act],[data-app],[data-left],[data-group],[data-bsel],[data-lsel],[data-th],[data-setting],[data-step],[data-setsec],[data-remove-ex],[data-undo],[data-close-overlay],[data-cancel-scan]');
+    const t = e.target.closest('[data-route],[data-toggle-cat],[data-goto-clean],[data-act],[data-app],[data-left],[data-group],[data-bsel],[data-lsel],[data-th],[data-setting],[data-step],[data-setsec],[data-remove-ex],[data-undo],[data-close-overlay],[data-cancel-scan],[data-check-update]');
     if (!t) return;
     if (t.dataset.route) return go(t.dataset.route);
+    if (t.dataset.checkUpdate !== undefined) {
+      t.disabled = true; t.textContent = '检查中…';
+      try {
+        const r = await cmd('checkUpdate');
+        if (!r.ok) toast('检查更新失败：' + (r.error || '网络不可用'));
+        else if (r.newer) { toast(`发现新版本 v${r.latest}，正在打开下载页`); await cmd('openURL', { url: r.url }); }
+        else toast(`已是最新版本 v${r.current}`);
+      } catch (e) { toast('检查更新失败：' + e.message); }
+      t.disabled = false; t.textContent = '检查';
+      return;
+    }
     if (t.dataset.toggleCat) {
       const id = t.dataset.toggleCat;
       S.sel.has(id) ? S.sel.delete(id) : S.sel.add(id);
