@@ -631,7 +631,12 @@
       catch (err) { toast(err.message); }
       $('#overlay').classList.add('hidden'); startScan(true); return;
     }
-    if (t.dataset.closeOverlay) { $('#overlay').classList.add('hidden'); return; }
+    if (t.dataset.closeOverlay !== undefined) {
+      const o = $('#overlay'); o.classList.add('hidden'); o.innerHTML = '';
+      if (S.route === 'uninstall') { S.apps = null; S.app = null; S.detail = null; }
+      render();
+      return;
+    }
     if (t.dataset.cancelScan !== undefined) {
       await cmd('cancelScan'); toast('正在停止扫描'); return;
     }
