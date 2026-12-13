@@ -28,6 +28,27 @@ Requires Xcode Command Line Tools. If the default SDK and `swiftc` versions disa
 - Excluded folders win over every rule; paths, symlinks and sizes are re-checked before moving.
 - No file content is read; no network calls, no telemetry.
 
+## Signing & notarization
+
+Default builds are ad-hoc signed (no Apple account needed).
+
+Developer ID + notarization:
+
+```bash
+export CODESIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)"
+./build.sh --dmg
+
+# one-time: store notary credentials in the keychain
+xcrun notarytool store-credentials "sweep-notary" \
+  --apple-id "you@example.com" --team-id "TEAMID" --password "app-specific-password"
+
+NOTARY_PROFILE=sweep-notary ./scripts/notarize.sh
+```
+
+`notarize.sh` zips the app, submits with `notarytool --wait`, staples the `.app`, rebuilds the dmg from the stapled app, and staples/validates the dmg. Hardened runtime is enabled and `Sweep.entitlements` only allows JIT for WebKit.
+
+CI cannot notarize without secrets; `native.yml` builds an ad-hoc dmg today.
+
 ## Limitations
 
 - Not notarized: first launch needs right-click → Open (or allow in Privacy & Security).
