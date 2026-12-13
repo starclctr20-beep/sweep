@@ -41,6 +41,7 @@
     return b + ' B';
   };
   const GBf = b => (Number(b || 0) / GB).toFixed(1);
+  const fmtParts = b => { const v = fmt(b); const i = v.lastIndexOf(' '); return { n: v.slice(0, i), u: v.slice(i + 1) }; };
   const pct = (a, b) => b > 0 ? Math.min(100, Math.round(a / b * 1000) / 10) : 0;
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const initials = n => (n || '?').trim().slice(0, 2).toUpperCase();
@@ -195,6 +196,8 @@
       </div>
     </div>`;
   }
+
+  window.SweepDebug = { doneOverlay, fmtParts, fmt };
 
   // ---------- overview ----------
   function overviewView() {
