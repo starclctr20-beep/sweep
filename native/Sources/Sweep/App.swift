@@ -217,7 +217,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         let route = ProcessInfo.processInfo.environment["SWEEP_ROUTE"] ?? ""
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
             if !route.isEmpty {
-                webView.evaluateJavaScript("document.querySelector('[data-route=\"\(route)\"]').click(); 'ok'", completionHandler: nil)
+                webView.evaluateJavaScript("var el=document.querySelector('[data-route=\"\(route)\"]'); if(el){el.click()} else if(window.SweepGo){window.SweepGo('\(route)')}; 'ok'", completionHandler: nil)
             }
             if let js = ProcessInfo.processInfo.environment["SWEEP_JS"] {
                 webView.evaluateJavaScript(js, completionHandler: nil)

@@ -20,6 +20,18 @@ if args.contains("--selftest") {
     exit(0)
 }
 
+if args.contains("--leftovers") {
+    let e = Engine.shared
+    let t0 = Date()
+    let rows = e.leftoverScan(cancel: CancelToken()) { info in
+        if let name = info["name"] as? String { print("progress:", name) }
+    }
+    let total = rows.reduce(Int64(0)) { $0 + (($1["bytes"] as? Int64) ?? 0) }
+    print(String(format: "leftovers: %d groups, %.1f MB, %.2fs", rows.count, Double(total)/1_048_576.0, Date().timeIntervalSince(t0)))
+    for r in rows.prefix(12) { print(" -", r["name"] ?? "", r["bytes"] ?? 0, r["risk"] ?? "") }
+    exit(0)
+}
+
 if args.contains("--test-trash") {
     let e = Engine.shared
     let fm = FileManager.default
