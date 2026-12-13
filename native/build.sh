@@ -43,8 +43,14 @@ cp Info.plist "$APP/Contents/Info.plist"
 cp -R Resources/ui "$APP/Contents/Resources/ui"
 cp build/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
-echo "==> sign (ad-hoc)"
-codesign --force --deep --sign - "$APP"
+IDENTITY="${CODESIGN_IDENTITY:--}"
+if [ "$IDENTITY" = "-" ]; then
+  echo "==> sign (ad-hoc)"
+  codesign --force --deep --sign - "$APP"
+else
+  echo "==> sign (Developer ID: $IDENTITY)"
+  codesign --force --deep --options runtime --timestamp     --entitlements Sweep.entitlements --sign "$IDENTITY" "$APP"
+fi
 codesign --verify --deep --strict "$APP"
 
 echo "==> app ok: $APP"
