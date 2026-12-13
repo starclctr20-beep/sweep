@@ -364,7 +364,7 @@
     const q = (S.q || '').toLowerCase();
     const apps = S.apps.filter(a => !q || a.name.toLowerCase().includes(q) || a.bundleId.toLowerCase().includes(q));
     const rows = apps.map(a => `<div class="row ${S.app?.path === a.path ? 'sel' : ''}" data-app="${esc(a.path)}">
-      <span class="appbadge" style="width:28px;height:28px;border-radius:8px;background:${tint(a.name)};color:#fff;display:grid;place-items:center;font-size:9px;font-weight:700">${esc(initials(a.name))}</span>
+      ${a.icon ? `<img class="appicon" src="${a.icon}" alt="">` : `<span class="appbadge" style="width:28px;height:28px;border-radius:8px;background:${tint(a.name)};color:#fff;display:grid;place-items:center;font-size:9px;font-weight:700">${esc(initials(a.name))}</span>`}
       <div class="rowtxt"><b>${esc(a.name)}</b><span>${esc(a.bundleId)} · ${a.lastUsed ? ago(a.lastUsed) : '未使用记录'}</span></div>
       <span class="bytes">${fmt(a.bytes)}</span>
     </div>`).join('');
@@ -389,7 +389,7 @@
     const ls = S.detail || [];
     const selected = ls.filter(l => S.leftSel.has(l.path));
     return `<div class="dhead">
-      <div class="app" style="background:${tint(a.name)}">${esc(initials(a.name))}</div>
+      ${a.icon ? `<img class="appicon lg" src="${a.icon}" alt="">` : `<div class="app" style="background:${tint(a.name)}">${esc(initials(a.name))}</div>`}
       <div style="flex:1;min-width:0"><h2>${esc(a.name)}</h2><p>${esc(a.bundleId)} · v${esc(a.version || '—')} · ${esc(a.path)}</p></div>
       <div style="text-align:right"><div style="font-size:19px;font-weight:600;font-variant-numeric:tabular-nums">${fmt(a.bytes)}</div><div style="font-size:8.5px;color:var(--dim)">应用本体</div></div>
     </div>
