@@ -1075,7 +1075,91 @@ final class Engine {
             }
         }
         files.sort { ($0["bytes"] as? Int64 ?? 0) > ($1["bytes"] as? Int64 ?? 0) }
+
         return ["files": files, "total": total, "threshold": threshold]
+    }
+
+    func fileMeta(paths: [String]) -> [String: Any] {
+        var meta: [String: [String: String]] = [:]
+        var icons: [String: String] = [:]
+        for path in paths.prefix(120) {
+            let url = URL(fileURLWithPath: path)
+            let app = ownerApp(for: url)
+            let appKey = app.map { iconKey(forApp: $0) } ?? ""
+            let fileKey = iconKey(forFile: url)
+            meta[path] = ["app": app?.deletingPathExtension().lastPathComponent ?? "",
+                          "appIcon": appKey, "fileIcon": fileKey]
+            for k in [appKey, fileKey] where !k.isEmpty { if icons[k] == nil, let d = iconStore[k] { icons[k] = d } }
+        }
+        return ["meta": meta, "icons": icons]
+    }
+
+    // MARK: - icons
+
+    private var iconStore: [String: String] = [:]
+    private var appPathCache: [String: URL] = [:]
+
+    private func png(_ img: NSImage, _ px: CGFloat = 64) -> String? {
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(px), pixelsHigh: Int(px),
+                                   bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                   colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+        guard let rep else { return nil }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        img.draw(in: NSRect(x: 0, y: 0, width: px, height: px), from: .zero, operation: .copy, fraction: 1)
+        NSGraphicsContext.restoreGraphicsState()
+        return rep.representation(using: .png, properties: [:])?.base64EncodedString()
+    }
+
+    private func iconKey(forApp url: URL) -> String {
+        let key = "app:" + url.path
+        if iconStore[key] == nil {
+            iconStore[key] = png(NSWorkspace.shared.icon(forFile: url.path))
+        }
+        return key
+    }
+
+    private func iconKey(forFile url: URL) -> String {
+        let ext = url.pathExtension.lowercased()
+        let key = "file:" + (ext.isEmpty ? "_" : ext)
+        if iconStore[key] == nil {
+            iconStore[key] = png(NSWorkspace.shared.icon(forFile: url.path))
+        }
+        return key
+    }
+
+    private var ownerByExt: [String: URL?] = [:]
+    private func ownerApp(for url: URL) -> URL? {
+        let extKey = "ext:" + url.pathExtension.lowercased()
+        if let r = ownerByExt[extKey] { return r }
+        let r = ownerAppUncached(for: url)
+        ownerByExt[extKey] = r
+        return r
+    }
+    private func ownerAppUncached(for url: URL) -> URL? {
+        let p = url.path
+        var bundle: String? = nil
+        if let r = p.range(of: "/Library/Containers/") {
+            bundle = String(p[r.upperBound...].split(separator: "/").first ?? "")
+        } else if let r = p.range(of: "/Library/Group Containers/") {
+            let rest = p[r.upperBound...].split(separator: "/").first.map(String.init) ?? ""
+            if let dot = rest.firstIndex(of: ".") { bundle = String(rest[rest.index(after: dot)...]) }
+        }
+        if let bundle, let u = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) {
+            return u
+        }
+        if p.contains("/Library/Parallels/") {
+            return NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.parallels.desktop.control")
+        }
+        if p.contains("GoogleUpdater") {
+            return NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.google.GoogleUpdater")
+        }
+        let userDirs = ["/Downloads/", "/Documents/", "/Desktop/", "/Movies/", "/Pictures/", "/Music/"]
+        guard userDirs.contains(where: { p.contains($0) }) else { return nil }
+        let app = NSWorkspace.shared.urlForApplication(toOpen: url)
+        let name = app?.deletingPathExtension().lastPathComponent ?? ""
+        if ["TextEdit", "Preview", "Finder", "Quick Look"].contains(name) { return nil }
+        return app
     }
 
     // MARK: - misc

@@ -554,6 +554,10 @@
   async function ensureBig() {
     try { S.big = await cmd('bigFiles', { threshold: S.threshold }); } catch (e) { toast(e.message); }
     render();
+    if (S.big && !S.big.meta) {
+      const paths = (S.big.files || []).slice(0, 120).map(f => f.path);
+      cmd('fileMeta', { paths }).then(r => { S.big.meta = r.meta || {}; S.big.icons = r.icons || {}; render(); }).catch(() => {});
+    }
   }
   function bigType(f) {
     const n = (f.name || '').toLowerCase();
@@ -567,6 +571,21 @@
     if (/\.(db|sqlite|sqlite3|csv|parquet|bson|ndjson)$/.test(n)) return '数据';
     const m = n.match(/\.([a-z0-9]{1,8})$/);
     return m ? m[1].toUpperCase() : '无扩展名';
+  }
+  function iconSrc(key) {
+    const m = (S.big && S.big.icons) || {};
+    return key && m[key] ? 'data:image/png;base64,' + m[key] : '';
+  }
+  function metaOf(f) {
+    return (f && S.big && S.big.meta && S.big.meta[f.path]) || {};
+  }
+  function appImg(f) {
+    const m = metaOf(f); const src = iconSrc(m.appIcon);
+    return src ? `<img class="appicon" src="${src}" alt="">` : `<span>${icon('folder', '#6f7280', 14)}</span>`;
+  }
+  function fileImg(f) {
+    const m = metaOf(f); const src = iconSrc(m.fileIcon);
+    return src ? `<img class="ficon" src="${src}" alt="">` : '';
   }
   function bigView() {
     if (!S.big) { setTimeout(ensureBig, 50); return `<div class="empty"><span class="spinner"></span>正在查找大文件…</div>`; }
@@ -587,7 +606,7 @@
     const sel = S.bsel.size, selBytes = all.filter(f => S.bsel.has(f.path)).reduce((a, f) => a + f.bytes, 0);
     const chips = types.map(([t, o]) => `<button class="thseg-item ${active.has(t) ? 'on' : ''}" data-btype="${esc(t)}">${esc(t)} <span>${o.n}</span></button>`).join('');
     return `<div class="pagehead"><div><div class="kicker">LARGE FILES · 大文件</div>
-      <div class="num">${GBf(total)}<i>GB · ${files.length} 个文件</i></div>
+      <div class="num">${GBf(total)}<i style="margin-left:12px">GB · ${files.length} 个文件</i></div>
       <div class="meta">≥ ${idx[S.threshold] || '1 GB'} · 按扩展名自动分类 · 只读大小与元数据</div></div>
       <div class="spacer"></div>
       <div class="thseg">${Object.entries(idx).map(([v, l]) => `<button data-th="${v}" class="${S.threshold == v ? 'on' : ''}">≥ ${l}</button>`).join('')}</div>
@@ -599,8 +618,8 @@
         const open = active.size ? true : S.expanded.has('b' + i);
         const rel = g.dir.replace(/^\/Users\/[^/]+/, '~');
         return `<div class="group">
-          <div class="ghead" data-group="b${i}"><span class="chev">${open ? '⌄' : '›'}</span><span>${icon('folder', '#6f7280', 14)}</span><span class="gname">${esc(rel)}</span><span style="color:var(--dim);font-size:9px">${g.items.length} 个文件</span><span class="gmeta">${fmt(g.bytes)}</span></div>
-          ${open ? `<div class="gitems">${g.items.map(f => `<div class="row"><span class="chk ${S.bsel.has(f.path) ? 'on' : ''}" data-bsel="${esc(f.path)}"></span><div class="rowtxt"><b>${esc(f.name)}</b><span>${esc(f.dir.replace(/^\/Users\/[^/]+/, '~'))} · ${esc(bigType(f))}</span></div><span style="font-size:9px;color:var(--dim);width:70px;text-align:right">${f.mtime ? new Date(f.mtime * 1000).toLocaleDateString('zh-CN') : ''}</span><span class="bytes">${fmt(f.bytes)}</span></div>`).join('')}</div>` : ''}
+          <div class="ghead" data-group="b${i}"><span class="chev">${open ? '⌄' : '›'}</span>${appImg(g.items[0])}<div class="gtxt"><span class="gname">${esc(metaOf(g.items[0]).app || rel)}</span><span class="gsub">${esc(rel)}</span></div><span style="color:var(--dim);font-size:9px">${g.items.length} 个文件</span><span class="gmeta">${fmt(g.bytes)}</span></div>
+          ${open ? `<div class="gitems">${g.items.map(f => `<div class="row"><span class="chk ${S.bsel.has(f.path) ? 'on' : ''}" data-bsel="${esc(f.path)}"></span>${fileImg(f)}<div class="rowtxt"><b>${esc(f.name)}</b><span>${esc(metaOf(f).app ? metaOf(f).app + ' · ' : '')}${esc(f.dir.replace(/^\/Users\/[^/]+/, '~'))} · ${esc(bigType(f))}</span></div><span style="font-size:9px;color:var(--dim);width:70px;text-align:right">${f.mtime ? new Date(f.mtime * 1000).toLocaleDateString('zh-CN') : ''}</span><span class="bytes">${fmt(f.bytes)}</span></div>`).join('')}</div>` : ''}
         </div>`;
       }).join('') || '<div class="empty">没有符合条件的大文件</div>'}</div>
       <div class="foot"><span>${sel} 项已选 · ${fmt(selBytes)}</span><span style="margin-left:auto">删除前会再次确认路径与大小</span></div>`;
