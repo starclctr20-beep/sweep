@@ -189,9 +189,9 @@
       <h3 style="margin-top:10px">${esc(label)}</h3>
       <div class="big"><b>${fmtParts(r.freed).n}</b><i>${fmtParts(r.freed).u}</i></div>
       <p>${r.count || 0} 项已移入废纸篓${r.permanent ? ' · 含永久删除，不可撤销' : ''} · 本机执行，没有上传</p>
-      ${(r.errors && r.errors.length) ? `<p class="warn">${r.errors.length} 项未能移动：${esc(r.errors[0])}${r.errors.length > 1 ? ' 等' : ''}</p>` : ''}
+      ${(r.errors && r.errors.length) ? `<div class="warn"><b>${r.errors.length} 项未能移动</b>${r.errors.slice(0, 3).map(e => `<div>${esc(e)}</div>`).join('')}${r.errors.length > 3 ? '<div>…</div>' : ''}<div class="loghint">诊断日志：~/Library/Logs/Sweep.log</div></div>` : ''}
       <div class="acts">
-        ${r.permanent ? '' : `<button class="btn ghost" data-undo="${esc(r.journalId || '')}">撤销本次</button>`}
+        ${(r.permanent || !r.count) ? '' : `<button class="btn ghost" data-undo="${esc(r.journalId || '')}">撤销本次</button>`}
         <button class="btn primary" data-close-overlay>完成</button>
       </div>
     </div>`;
@@ -434,7 +434,8 @@
           const r = await cmd('uninstall', { app: a, leftovers });
           hideBusy();
           if (r.running) { toast(r.errors && r.errors[0] ? r.errors[0] : '应用正在运行，请先退出'); render(); return; }
-          doneOverlay(r, (r.errors && r.errors.length ? '部分完成 · ' : '已卸载 ') + a.name);
+          const fail = !!(r.errors && r.errors.length);
+          doneOverlay(r, (r.count === 0 && fail ? '未能卸载 · ' : (fail ? '部分完成 · ' : '已卸载 ')) + a.name);
           S.apps = null; S.app = null; S.detail = null; startScan(true);
         } catch (e) { hideBusy(); toast(e.message); }
       }
