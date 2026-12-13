@@ -587,6 +587,16 @@
     const m = metaOf(f); const src = iconSrc(m.fileIcon);
     return src ? `<img class="ficon" src="${src}" alt="">` : '';
   }
+  function semanticLabel(p) {
+    if (/xwechat_files|msg\/file|msg\/video/.test(p)) return '聊天文件';
+    if (/\/Downloads/.test(p)) return '下载文件';
+    if (/\/Library\/Caches/.test(p)) return '缓存';
+    if (/\/Library\/Logs/.test(p)) return '日志';
+    if (/\/Library\/Containers/.test(p)) return '容器数据';
+    if (/\/Application Support/.test(p)) return '应用数据';
+    if (/Parallels/.test(p)) return '虚拟机文件';
+    return '用户数据';
+  }
   function bigView() {
     if (!S.big) { setTimeout(ensureBig, 50); return `<div class="empty"><span class="spinner"></span>正在查找大文件…</div>`; }
     const all = (S.big.files || []).slice(0, 800);
@@ -618,7 +628,7 @@
         const open = active.size ? true : S.expanded.has('b' + i);
         const rel = g.dir.replace(/^\/Users\/[^/]+/, '~');
         return `<div class="group">
-          <div class="ghead" data-group="b${i}"><span class="chev">${open ? '⌄' : '›'}</span>${appImg(g.items[0])}<div class="gtxt"><span class="gname">${esc(metaOf(g.items[0]).app || rel)}</span><span class="gsub">${esc(rel)}</span></div><span style="color:var(--dim);font-size:9px">${g.items.length} 个文件</span><span class="gmeta">${fmt(g.bytes)}</span></div>
+          <div class="ghead" data-group="b${i}" title="${esc(g.dir)}"><span class="chev">${open ? '⌄' : '›'}</span>${appImg(g.items[0])}<div class="gtxt"><span class="gname">${esc(metaOf(g.items[0]).app || semanticLabel(rel))}</span><span class="gsub">${esc(semanticLabel(rel))}</span></div><span style="color:var(--dim);font-size:9px">${g.items.length} 个文件</span><span class="gmeta">${fmt(g.bytes)}</span></div>
           ${open ? `<div class="gitems">${g.items.map(f => `<div class="row"><span class="chk ${S.bsel.has(f.path) ? 'on' : ''}" data-bsel="${esc(f.path)}"></span>${fileImg(f)}<div class="rowtxt"><b>${esc(f.name)}</b><span>${esc(metaOf(f).app ? metaOf(f).app + ' · ' : '')}${esc(f.dir.replace(/^\/Users\/[^/]+/, '~'))} · ${esc(bigType(f))}</span></div><span style="font-size:9px;color:var(--dim);width:70px;text-align:right">${f.mtime ? new Date(f.mtime * 1000).toLocaleDateString('zh-CN') : ''}</span><span class="bytes">${fmt(f.bytes)}</span></div>`).join('')}</div>` : ''}
         </div>`;
       }).join('') || '<div class="empty">没有符合条件的大文件</div>'}</div>
