@@ -492,7 +492,14 @@ final class Engine {
                 try fm.trashItem(at: URL(fileURLWithPath: p), resultingItemURL: &r)
                 items.append(JournalItem(original: p, trashed: r?.path, bytes: b))
                 freed += b
-            } catch { errors.append(p) }
+            } catch {
+                if let dest = adminMoveToTrash(p) {
+                    items.append(JournalItem(original: p, trashed: dest, bytes: b))
+                    freed += b
+                } else {
+                    errors.append("\(p)：\(error.localizedDescription)")
+                }
+            }
         }
         if !items.isEmpty {
             let entry = JournalEntry(id: UUID().uuidString, date: Date(), kind: "trash",
@@ -612,16 +619,20 @@ final class Engine {
         var freed: Int64 = 0
         var errors: [String] = []
         let name = app["name"] as? String ?? "应用"
-        if let p = app["path"] as? String,
-           let bid = Bundle(path: p)?.bundleIdentifier {
-            let running = NSRunningApplication.runningApplications(withBundleIdentifier: bid)
-            if !running.isEmpty {
-                running.forEach { $0.terminate() }
+        if let p = app["path"] as? String {
+            let bid = Bundle(path: p)?.bundleIdentifier
+            var running = bid.map { NSRunningApplication.runningApplications(withBundleIdentifier: $0) } ?? []
+            running += NSWorkspace.shared.runningApplications.filter {
+                $0.executableURL?.path.hasPrefix(p + "/") == true
+            }
+            let unique = Dictionary(grouping: running, by: { $0.processIdentifier }).compactMap { $0.value.first }
+            if !unique.isEmpty {
+                unique.forEach { $0.terminate() }
                 let deadline = Date().addingTimeInterval(2.5)
-                while Date() < deadline && running.contains(where: { !$0.isTerminated }) {
+                while Date() < deadline && unique.contains(where: { !$0.isTerminated }) {
                     usleep(100_000)
                 }
-                if running.contains(where: { !$0.isTerminated }) {
+                if unique.contains(where: { !$0.isTerminated }) {
                     return ["freed": 0, "count": 0, "running": true,
                             "errors": ["\(name) 仍在运行，请手动退出后再试"]]
                 }
@@ -638,7 +649,14 @@ final class Engine {
                 try fm.trashItem(at: URL(fileURLWithPath: p), resultingItemURL: &r)
                 items.append(JournalItem(original: p, trashed: r?.path, bytes: b))
                 freed += b
-            } catch { errors.append(p) }
+            } catch {
+                if let dest = adminMoveToTrash(p) {
+                    items.append(JournalItem(original: p, trashed: dest, bytes: b))
+                    freed += b
+                } else {
+                    errors.append("\(p)：\(error.localizedDescription)")
+                }
+            }
         }
         let entry = JournalEntry(id: UUID().uuidString, date: Date(), kind: "uninstall",
                                  label: app["name"] as? String ?? "应用",
@@ -646,6 +664,25 @@ final class Engine {
         journal.insert(entry, at: 0)
         saveJournal()
         return ["freed": freed, "count": items.count, "journalId": entry.id, "errors": errors]
+    }
+
+    private func adminMoveToTrash(_ path: String) -> String? {
+        let trash = home.appendingPathComponent(".Trash", isDirectory: true)
+        let base = (path as NSString).lastPathComponent
+        var dest = trash.appendingPathComponent(base)
+        var i = 2
+        while fm.fileExists(atPath: dest.path) {
+            dest = trash.appendingPathComponent("\(base) \(i)")
+            i += 1
+        }
+        let script = "on run argv\ndo shell script \"mv \" & quoted form of item 1 of argv & \" \" & quoted form of item 2 of argv with administrator privileges\nend run"
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        p.arguments = ["-e", script, path, dest.path]
+        p.standardOutput = Pipe(); p.standardError = Pipe()
+        do { try p.run() } catch { return nil }
+        p.waitUntilExit()
+        return fm.fileExists(atPath: dest.path) ? dest.path : nil
     }
 
     func installedBundleIDs() -> Set<String> {
