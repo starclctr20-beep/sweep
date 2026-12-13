@@ -1,9 +1,11 @@
 import AppKit
 import WebKit
+import Quartz
 
 final class Bridge: NSObject, WKScriptMessageHandler {
     weak var webView: WKWebView?
     let engine = Engine.shared
+    var quickLook: (([URL]) -> Void)?
     private let queue = DispatchQueue(label: "sweep.engine", qos: .userInitiated)
     private var cancel: CancelToken?
     private var lastProgress = Date.distantPast
@@ -70,6 +72,14 @@ final class Bridge: NSObject, WKScriptMessageHandler {
                 let r = self.engine.bigFiles(threshold: th, cancel: token) { p in self.event("progress", p) }
                 self.replyOnMain(id, r)
             }
+        case "quickLook":
+            let paths = args["paths"] as? [String] ?? []
+            let urls = paths.map { URL(fileURLWithPath: $0) }
+            DispatchQueue.main.async { self.quickLook?(urls) }
+            reply(id, ["ok": true])
+        case "openFile":
+            if let p = args["path"] as? String { NSWorkspace.shared.open(URL(fileURLWithPath: p)) }
+            reply(id, ["ok": true])
         case "appData":
             queue.async { self.replyOnMain(id, self.engine.appData()) }
         case "fileMeta":
@@ -136,9 +146,14 @@ final class Bridge: NSObject, WKScriptMessageHandler {
     }
 
     private func send(_ obj: [String: Any]) {
-        guard let webView = webView,
-              let d = try? JSONSerialization.data(withJSONObject: obj),
-              let s = String(data: d, encoding: .utf8) else { return }
+        guard let webView = webView else { return }
+        let d: Data
+        do { d = try JSONSerialization.data(withJSONObject: obj) } catch {
+            NSLog("Sweep send JSON failed: %@", String(describing: error))
+            return
+        }
+        guard let s = String(data: d, encoding: .utf8) else { return }
+        if d.count > 900_000 { NSLog("Sweep large message %d bytes", d.count) }
         DispatchQueue.main.async {
             webView.evaluateJavaScript("window.Sweep && window.Sweep._recv(\(s));", completionHandler: nil)
         }
@@ -149,6 +164,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     var window: NSWindow!
     var webView: WKWebView!
     let bridge = Bridge()
+    private var previewURLs: [URL] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let config = WKWebViewConfiguration()
@@ -180,10 +196,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
             webView.loadFileURL(index, allowingReadAccessTo: res)
         }
 
+        bridge.quickLook = { [weak self] urls in self?.showQuickLook(urls) }
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func showQuickLook(_ urls: [URL]) {
+        guard !urls.isEmpty else { return }
+        previewURLs = urls
+        guard let panel = QLPreviewPanel.shared() else { return }
+        panel.dataSource = self
+        panel.delegate = self
+        panel.currentPreviewItemIndex = 0
+        panel.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+    override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool { true }
+
+    override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) {
+        panel.dataSource = self
+        panel.delegate = self
+    }
+
+    override func endPreviewPanelControl(_ panel: QLPreviewPanel!) {}
 
     private func buildMenu() {
         let main = NSMenu()
@@ -251,5 +288,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
         print("nav failed:", error.localizedDescription)
+    }
+}
+
+
+extension AppDelegate: QLPreviewPanelDataSource, QLPreviewPanelDelegate {
+    func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int { previewURLs.count }
+
+    func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> QLPreviewItem! {
+        guard index >= 0 && index < previewURLs.count else { return nil }
+        return previewURLs[index] as NSURL
     }
 }

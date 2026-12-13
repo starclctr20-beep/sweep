@@ -2,7 +2,22 @@
 
 All notable changes to Sweep are documented here. The format follows Keep a Changelog; versions follow SemVer.
 
-## [1.2.0] - 2026-12-13
+## [1.3.0] - 2026-12-14
+### Added
+- Native Quick Look preview for large files (space bar or eye button), using `QLPreviewPanel`.
+- Row actions: preview, reveal in Finder, open with default app.
+- App-aware short labels in large-file rows (e.g. "微信 · 聊天文件") instead of full paths; full path stays in the tooltip.
+- Group title fallback for container/vendor folders.
+
+### Changed
+- Large-file discovery now uses a single `find -size` pass instead of enumerating every file in Swift; cold scan dropped from ~90s to ~10s and avoids duplicate scans.
+- Large-file results are capped at 2,000 items.
+
+### Fixed
+- Repeated `bigFiles` requests when the page first opened.
+- JSON bridge failures are now logged instead of failing silently.
+
+ - 2026-12-13
 ### Added
 - Scan coverage: app container caches and logs, browser roots (Safari/Chrome/Edge/Firefox/Brave/Opera/Vivaldi/Arc/Orion), developer caches (Xcode, Homebrew, npm, Yarn, pnpm, CocoaPods, pip, Gradle, Composer), iOS update files, Xcode archives, simulator data, and iOS backups.
 - Read-only **App Data** inventory: per-app container sizes (chat history, documents, databases) shown in a separate modal and never included in the safe-selection total.

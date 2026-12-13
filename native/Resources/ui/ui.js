@@ -34,7 +34,9 @@
     file:'<path d="M6 3h8l4 4v14H6Z"/><path d="M14 3v4h4"/>',
     refresh:'<path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/>',
     search:'<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>',
-    undo:'<path d="M9 7 4 12l5 5"/><path d="M4 12h9a6 6 0 0 1 6 6"/>'
+    undo:'<path d="M9 7 4 12l5 5"/><path d="M4 12h9a6 6 0 0 1 6 6"/>',
+    eye:'<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="2.6"/>',
+    external:'<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5H5V6h5"/>'
   };
   const icon = (name, color = '#4a4e5c', size = 16) =>
     `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="${color}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ICONS.doc}</svg>`;
@@ -560,7 +562,10 @@
 
   // ---------- big files ----------
   async function ensureBig() {
+    if (S.bigLoading) return;
+    S.bigLoading = true;
     try { S.big = await cmd('bigFiles', { threshold: S.threshold }); } catch (e) { toast(e.message); }
+    S.bigLoading = false;
     render();
     if (S.big && !S.big.meta) {
       const paths = (S.big.files || []).slice(0, 120).map(f => f.path);
@@ -605,6 +610,17 @@
     if (/Parallels/.test(p)) return '虚拟机文件';
     return '用户数据';
   }
+  function dirTitle(dir) {
+    if (/xwechat_files/i.test(dir)) return '微信';
+    if (/\/Library\/Parallels\//.test(dir)) return 'Parallels';
+    if (/GoogleUpdater|\/Google\//.test(dir)) return 'Google';
+    if (/\/Library\/Containers\//.test(dir)) {
+      const b = (dir.match(/\/Library\/Containers\/([^/]+)/) || [])[1] || '';
+      return b.split('.').filter(Boolean).slice(-1)[0].replace(/^./, s => s.toUpperCase());
+    }
+    const parts = dir.split('/').filter(Boolean);
+    return parts[parts.length - 1] || '用户目录';
+  }
   function bigView() {
     if (!S.big) { setTimeout(ensureBig, 50); return `<div class="empty"><span class="spinner"></span>正在查找大文件…</div>`; }
     const all = (S.big.files || []).slice(0, 800);
@@ -636,8 +652,8 @@
         const open = active.size ? true : S.expanded.has('b' + i);
         const rel = g.dir.replace(/^\/Users\/[^/]+/, '~');
         return `<div class="group">
-          <div class="ghead" data-group="b${i}" title="${esc(g.dir)}"><span class="chev">${open ? '⌄' : '›'}</span>${appImg(g.items[0])}<div class="gtxt"><span class="gname">${esc(metaOf(g.items[0]).app || semanticLabel(rel))}</span><span class="gsub">${esc(semanticLabel(rel))}</span></div><span style="color:var(--dim);font-size:9px">${g.items.length} 个文件</span><span class="gmeta">${fmt(g.bytes)}</span></div>
-          ${open ? `<div class="gitems">${g.items.map(f => `<div class="row"><span class="chk ${S.bsel.has(f.path) ? 'on' : ''}" data-bsel="${esc(f.path)}"></span>${fileImg(f)}<div class="rowtxt"><b>${esc(f.name)}</b><span>${esc(metaOf(f).app ? metaOf(f).app + ' · ' : '')}${esc(f.dir.replace(/^\/Users\/[^/]+/, '~'))} · ${esc(bigType(f))}</span></div><span style="font-size:9px;color:var(--dim);width:70px;text-align:right">${f.mtime ? new Date(f.mtime * 1000).toLocaleDateString('zh-CN') : ''}</span><span class="bytes">${fmt(f.bytes)}</span></div>`).join('')}</div>` : ''}
+          <div class="ghead" data-group="b${i}" title="${esc(g.dir)}"><span class="chev">${open ? '⌄' : '›'}</span>${appImg(g.items[0])}<div class="gtxt"><span class="gname">${esc(metaOf(g.items[0]).app || dirTitle(g.dir))}</span><span class="gsub">${esc(semanticLabel(rel))}</span></div><span style="color:var(--dim);font-size:9px">${g.items.length} 个文件</span><span class="gmeta">${fmt(g.bytes)}</span></div>
+          ${open ? `<div class="gitems">${g.items.map(f => `<div class="row ${S.previewPath === f.path ? 'selrow' : ''}" data-prow="${esc(f.path)}" title="${esc(f.path)}"><span class="chk ${S.bsel.has(f.path) ? 'on' : ''}" data-bsel="${esc(f.path)}"></span>${fileImg(f)}<div class="rowtxt"><b>${esc(f.name)}</b><span>${esc(metaOf(f).app || semanticLabel(f.path))} · ${esc(bigType(f))}</span></div><span class="rowacts"><button class="ricon" data-quick="${esc(f.path)}" title="预览（空格）">${icon('eye','#6f7280',13)}</button><button class="ricon" data-reveal="${esc(f.path)}" title="在 Finder 中显示">${icon('folder','#6f7280',13)}</button><button class="ricon" data-openfile="${esc(f.path)}" title="用默认 App 打开">${icon('external','#6f7280',13)}</button></span><span style="font-size:9px;color:var(--dim);width:70px;text-align:right">${f.mtime ? new Date(f.mtime * 1000).toLocaleDateString('zh-CN') : ''}</span><span class="bytes">${fmt(f.bytes)}</span></div>`).join('')}</div>` : ''}
         </div>`;
       }).join('') || '<div class="empty">没有符合条件的大文件</div>'}</div>
       <div class="foot"><span>${sel} 项已选 · ${fmt(selBytes)}</span><span style="margin-left:auto">删除前会再次确认路径与大小</span></div>`;
@@ -708,7 +724,7 @@
 
   // ---------- events ----------
   document.addEventListener('click', async e => {
-    const t = e.target.closest('[data-route],[data-toggle-cat],[data-goto-clean],[data-act],[data-app],[data-left],[data-group],[data-bsel],[data-lsel],[data-th],[data-btype],[data-setting],[data-step],[data-setsec],[data-remove-ex],[data-undo],[data-close-overlay],[data-cancel-scan],[data-check-update]');
+    const t = e.target.closest('[data-route],[data-toggle-cat],[data-goto-clean],[data-act],[data-app],[data-left],[data-group],[data-bsel],[data-lsel],[data-th],[data-btype],[data-prow],[data-quick],[data-reveal],[data-openfile],[data-setting],[data-step],[data-setsec],[data-remove-ex],[data-undo],[data-close-overlay],[data-cancel-scan],[data-check-update]');
     if (!t) return;
     if (t.dataset.route) return go(t.dataset.route);
     if (t.dataset.checkUpdate !== undefined) {
@@ -741,6 +757,14 @@
       const v = t.dataset.btype;
       S.btypes.has(v) ? S.btypes.delete(v) : S.btypes.add(v);
       render(); return;
+    }
+    if (t.dataset.quick) { cmd('quickLook', { paths: [t.dataset.quick] }); return; }
+    if (t.dataset.openfile) { cmd('openFile', { path: t.dataset.openfile }); return; }
+    if (t.dataset.prow) {
+      S.previewPath = t.dataset.prow;
+      document.querySelectorAll('.row.selrow').forEach(e => e.classList.remove('selrow'));
+      t.classList.add('selrow');
+      return;
     }
     if (t.dataset.bsel) {
       const p = t.dataset.bsel; S.bsel.has(p) ? S.bsel.delete(p) : S.bsel.add(p); return render();
@@ -948,9 +972,15 @@
         return res({ settings, disk: { total:512*GB, used:318.6*GB, free:193.4*GB } });
       }
       if (name === 'pickFolder') return res({ path:'~/Projects/客户项目' });
+      if (name === 'quickLook' || name === 'openFile' || name === 'reveal') return res({ ok: true });
       return res({});
     });
   }
 
+  document.addEventListener('keydown', e => {
+    if (e.code === 'Space' && S.route === 'bigfiles' && S.previewPath && !e.metaKey && !e.ctrlKey) {
+      e.preventDefault(); cmd('quickLook', { paths: [S.previewPath] });
+    }
+  });
   boot();
 })();

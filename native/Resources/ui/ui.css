@@ -236,3 +236,9 @@ h1{font-size:13px;font-weight:600;margin:2px 0 0;letter-spacing:.01em}
 .ghead .gtxt{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}
 .ghead .gtxt .gname{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ghead .gtxt .gsub{font-size:8px;color:var(--dim);font-family:var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+.row.selrow{background:rgba(79,70,229,.07)}
+.rowacts{display:flex;gap:2px;opacity:.25;flex:0 0 auto}
+.row:hover .rowacts{opacity:1}
+.ricon{width:22px;height:22px;border:0;background:transparent;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;padding:0}
+.ricon:hover{background:rgba(24,28,44,.08)}

@@ -1084,32 +1084,36 @@ final class Engine {
         let roots = [home.path + "/Downloads", home.path + "/Documents", home.path + "/Desktop",
                      home.path + "/Movies", home.path + "/Pictures", home.path + "/Music",
                      home.path + "/Library"]
-        let keys: [URLResourceKey] = [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey, .isSymbolicLinkKey]
+        let t0 = Date()
+        let blocks = max(1, threshold / 512)
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/find")
+        proc.arguments = roots + ["-type", "f", "-size", "+\(blocks)c", "-print0"]
+        let pipe = Pipe()
+        proc.standardOutput = pipe
+        proc.standardError = FileHandle.nullDevice
+        do { try proc.run() } catch { return ["files": [], "total": Int64(0), "threshold": threshold] }
+        progress(["phase": "查找大文件", "path": "扫描用户目录", "index": 0, "count": 1])
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        proc.waitUntilExit()
         var files: [[String: Any]] = []
         var total: Int64 = 0
-        for (i, root) in roots.enumerated() {
+        for part in data.split(separator: 0) {
             if cancel.cancelled { break }
-            guard fm.fileExists(atPath: root) else { continue }
-            progress(["phase": "查找大文件", "path": (root as NSString).abbreviatingWithTildeInPath, "index": i, "count": roots.count])
-            guard let e = fm.enumerator(at: URL(fileURLWithPath: root), includingPropertiesForKeys: keys,
-                                        options: [.skipsHiddenFiles, .skipsPackageDescendants],
-                                        errorHandler: { _, _ in true }) else { continue }
-            for case let u as URL in e {
-                if cancel.cancelled { break }
-                if isExcluded(u.path) { continue }
-                guard let v = try? u.resourceValues(forKeys: Set(keys)),
-                      v.isRegularFile == true, let size = v.fileSize, Int64(size) >= threshold else { continue }
-                let b = Int64(size)
-                total += b
-                files.append(["name": u.lastPathComponent, "path": u.path, "bytes": b,
-                              "dir": u.deletingLastPathComponent().path,
-                              "mtime": v.contentModificationDate.map { Int($0.timeIntervalSince1970) } ?? 0,
-                              "ext": u.pathExtension.lowercased()])
-                if files.count >= 2000 { break }
-            }
+            let path = String(decoding: part, as: UTF8.self)
+            if isExcluded(path) { continue }
+            let u = URL(fileURLWithPath: path)
+            guard let v = try? u.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey]),
+                  v.isRegularFile == true, let size = v.fileSize, Int64(size) >= threshold else { continue }
+            let b = Int64(size)
+            total += b
+            files.append(["name": u.lastPathComponent, "path": path, "bytes": b,
+                          "dir": u.deletingLastPathComponent().path,
+                          "mtime": v.contentModificationDate.map { Int($0.timeIntervalSince1970) } ?? 0,
+                          "ext": u.pathExtension.lowercased()])
+            if files.count >= 2000 { break }
         }
         files.sort { ($0["bytes"] as? Int64 ?? 0) > ($1["bytes"] as? Int64 ?? 0) }
-
         return ["files": files, "total": total, "threshold": threshold]
     }
 

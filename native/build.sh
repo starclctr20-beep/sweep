@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSION="1.2.0"
+VERSION="1.3.0"
 APP="build/Sweep.app"
 DIST="dist"
 WITH_DMG="${1:-}"
@@ -25,7 +25,7 @@ build_arch() {
   swiftc -O -whole-module-optimization -swift-version 5 \
     -sdk "$SDK" -target "$1-apple-macos13.0" \
     -module-cache-path build/ModuleCache \
-    -framework AppKit -framework WebKit \
+    -framework AppKit -framework WebKit -framework Quartz \
     Sources/Sweep/*.swift -o "build/Sweep-$1"
 }
 if build_arch arm64 && build_arch x86_64; then
