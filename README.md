@@ -97,7 +97,7 @@ Sizing uses batched `du -sk`; uninstall uses `FileManager.trashItem` with fallba
 - macOS, Mac, Finder, Xcode, and related names are trademarks of Apple Inc., used only to describe compatibility.
 - Third-party product names are trademarks of their respective owners.
 - Rule definitions are based on public, documented filesystem conventions and are not derived from any proprietary code or leaked material.
-- No code from other cleaners is copied. Design inspirations are credited in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- No code, assets, or rule tables from other cleaners are copied. Reviewed projects and what was referenced are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); this includes Mole, PureMac, Pearcleaner, MacOSCleaner, mac-uninstaller, MangoDisk, Czkawka, Peel, mac-cleanup-py, and cleanmac-pro.
 
 ## Contributing
 
