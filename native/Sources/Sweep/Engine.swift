@@ -135,9 +135,18 @@ final class Engine {
     }
 
     func hasFullDiskAccess() -> Bool {
-        let mail = home.appendingPathComponent("Library/Mail").path
-        if let items = try? fm.contentsOfDirectory(atPath: mail) { return !items.isEmpty }
-        return !fm.fileExists(atPath: mail)
+        let probes = ["Library/Messages/chat.db",
+                      "Library/Safari/History.db",
+                      "Library/Application Support/MobileSync",
+                      "Library/Mail"]
+        var saw = false
+        for rel in probes {
+            let p = home.appendingPathComponent(rel).path
+            guard fm.fileExists(atPath: p) else { continue }
+            saw = true
+            if fm.isReadableFile(atPath: p) { return true }
+        }
+        return !saw
     }
 
 
@@ -704,6 +713,11 @@ final class Engine {
         } catch {
             lastError = error.localizedDescription
             log("move failed: \(path) — \(error)")
+        }
+        let protectedContainer = path.contains("/Library/Containers/") || path.contains("/Library/Group Containers/")
+        if protectedContainer && !hasFullDiskAccess() {
+            log("container blocked without FDA: \(path)")
+            return (nil, "需要完全磁盘访问权限：系统设置 → 隐私与安全性 → 完全磁盘访问，授权 Sweep 后重试")
         }
         let script = "on run argv\ndo shell script \"mv \" & quoted form of item 1 of argv & \" \" & quoted form of item 2 of argv with administrator privileges\nend run"
         let p = Process()
