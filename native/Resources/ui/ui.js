@@ -514,7 +514,7 @@
     return `<div class="pagehead"><div><div class="kicker">HISTORY · 历史残留</div>
       <div class="num">${fmt(total)}<i>可清理</i></div>
       <div class="meta">这些是以前卸载后留下的文件（常见于直接把 App 拖进废纸篓）· ${(S.groups || []).length} 组 · ${(S.groups || []).reduce((a,g)=>a+(g.items||[]).length,0)} 项 · 只读大小与元数据</div></div>
-      <div class="spacer"></div><button class="btn primary" data-act="trash-left" ${sel ? '' : 'disabled'}>清理 ${sel} 项 · ${fmt(bytes)}</button></div>
+      <div class="spacer"></div><button class="btn ghost" data-act="lsel-safe">只选安全项</button><button class="btn ghost" data-act="lsel-none">取消选择</button><button class="btn primary" data-act="trash-left" ${sel ? '' : 'disabled'}>清理 ${sel} 项 · ${fmt(bytes)}</button></div>
       <div class="card" style="flex:1;min-height:0;overflow:auto;padding:12px">${groups || '<div class="empty">没有发现历史残留</div>'}</div>`;
   }
 
@@ -552,9 +552,27 @@
     try { S.big = await cmd('bigFiles', { threshold: S.threshold }); } catch (e) { toast(e.message); }
     render();
   }
+  function bigType(f) {
+    const n = (f.name || '').toLowerCase();
+    if (/\.(iso|dmg|img|sparseimage|vmdk|qcow2|hdd)$/.test(n)) return '磁盘镜像';
+    if (/\.(zip|rar|7z|tar|gz|bz2|xz|zst)$/.test(n)) return '压缩包';
+    if (/\.(mp4|mov|mkv|avi|webm|m4v)$/.test(n)) return '视频';
+    if (/\.(jpg|jpeg|png|heic|raw|psd|ai|tif|tiff)$/.test(n)) return '图片';
+    if (/\.(pdf|doc|docx|xls|xlsx|ppt|pptx|pages|key|numbers|epub)$/.test(n)) return '文档';
+    if (/\.(pkg|mpkg|exe|msi|app)$/.test(n)) return '安装包';
+    if (/\.(vmwarevm|pvm|utm|vbox)$/.test(n)) return '虚拟机';
+    if (/\.(db|sqlite|sqlite3|csv|parquet|bson|ndjson)$/.test(n)) return '数据';
+    const m = n.match(/\.([a-z0-9]{1,8})$/);
+    return m ? m[1].toUpperCase() : '无扩展名';
+  }
   function bigView() {
     if (!S.big) { setTimeout(ensureBig, 50); return `<div class="empty"><span class="spinner"></span>正在查找大文件…</div>`; }
-    const files = (S.big.files || []).slice(0, 500);
+    const all = (S.big.files || []).slice(0, 800);
+    const typeCount = new Map();
+    all.forEach(f => { const t = bigType(f); const o = typeCount.get(t) || { n: 0, bytes: 0 }; o.n++; o.bytes += f.bytes; typeCount.set(t, o); });
+    const types = Array.from(typeCount.entries()).sort((a, b) => b[1].bytes - a[1].bytes).slice(0, 8);
+    const active = S.btypes || new Set();
+    const files = active.size ? all.filter(f => active.has(bigType(f))) : all;
     const map = new Map();
     files.forEach(f => {
       const g = map.get(f.dir) || { dir: f.dir, bytes: 0, items: [] };
@@ -563,21 +581,25 @@
     const groups = Array.from(map.values()).sort((a, b) => b.bytes - a.bytes);
     const total = files.reduce((a, f) => a + f.bytes, 0);
     const idx = { [GB]: '1 GB', [MB * 500]: '500 MB', [MB * 100]: '100 MB' };
-    const sel = S.bsel.size, selBytes = files.filter(f => S.bsel.has(f.path)).reduce((a, f) => a + f.bytes, 0);
+    const sel = S.bsel.size, selBytes = all.filter(f => S.bsel.has(f.path)).reduce((a, f) => a + f.bytes, 0);
+    const chips = types.map(([t, o]) => `<button class="thseg-item ${active.has(t) ? 'on' : ''}" data-btype="${esc(t)}">${esc(t)} <span>${o.n}</span></button>`).join('');
     return `<div class="pagehead"><div><div class="kicker">LARGE FILES · 大文件</div>
       <div class="num">${GBf(total)}<i>GB · ${files.length} 个文件</i></div>
-      <div class="meta">≥ ${idx[S.threshold] || '1 GB'} · 只读大小与元数据 · 不上传</div></div>
+      <div class="meta">≥ ${idx[S.threshold] || '1 GB'} · 按扩展名自动分类 · 只读大小与元数据</div></div>
       <div class="spacer"></div>
       <div class="thseg">${Object.entries(idx).map(([v, l]) => `<button data-th="${v}" class="${S.threshold == v ? 'on' : ''}">≥ ${l}</button>`).join('')}</div>
-      <button class="btn primary" data-act="trash-big" ${sel ? '' : 'disabled'} style="margin-left:10px">移到废纸篓 ${sel ? fmt(selBytes) : ''}</button></div>
+      <button class="btn ghost" data-act="bsel-visible">全选可见</button>
+      <button class="btn ghost" data-act="bsel-none">清空</button>
+      <button class="btn primary" data-act="trash-big" ${sel ? '' : 'disabled'}>移到废纸篓 ${sel ? fmt(selBytes) : ''}</button></div>
+      <div class="typebar"><span class="tlabel">类型</span>${chips || '<span class="tlabel">无</span>'}${active.size ? `<button class="linkbtn" data-act="btype-none">清除筛选</button>` : ''}</div>
       <div class="card" style="flex:1;min-height:0;overflow:auto;padding:12px 16px">${groups.map((g, i) => {
-        const open = S.expanded.has('b' + i);
+        const open = active.size ? true : S.expanded.has('b' + i);
         const rel = g.dir.replace(/^\/Users\/[^/]+/, '~');
         return `<div class="group">
-          <div class="ghead" data-group="b${i}"><span>${icon('folder', '#6f7280', 14)}</span><span class="gname">${esc(rel)}</span><span style="color:var(--dim);font-size:9px">${g.items.length} 个文件</span><span class="gmeta">${fmt(g.bytes)}</span></div>
-          ${open ? `<div class="gitems">${g.items.map(f => `<div class="row"><span class="chk ${S.bsel.has(f.path) ? 'on' : ''}" data-bsel="${esc(f.path)}"></span><div class="rowtxt"><b>${esc(f.name)}</b><span>${esc(f.dir.replace(/^\/Users\/[^/]+/, '~'))}</span></div><span style="font-size:9px;color:var(--dim);width:70px;text-align:right">${f.mtime ? new Date(f.mtime * 1000).toLocaleDateString('zh-CN') : ''}</span><span class="bytes">${fmt(f.bytes)}</span></div>`).join('')}</div>` : ''}
+          <div class="ghead" data-group="b${i}"><span class="chev">${open ? '⌄' : '›'}</span><span>${icon('folder', '#6f7280', 14)}</span><span class="gname">${esc(rel)}</span><span style="color:var(--dim);font-size:9px">${g.items.length} 个文件</span><span class="gmeta">${fmt(g.bytes)}</span></div>
+          ${open ? `<div class="gitems">${g.items.map(f => `<div class="row"><span class="chk ${S.bsel.has(f.path) ? 'on' : ''}" data-bsel="${esc(f.path)}"></span><div class="rowtxt"><b>${esc(f.name)}</b><span>${esc(f.dir.replace(/^\/Users\/[^/]+/, '~'))} · ${esc(bigType(f))}</span></div><span style="font-size:9px;color:var(--dim);width:70px;text-align:right">${f.mtime ? new Date(f.mtime * 1000).toLocaleDateString('zh-CN') : ''}</span><span class="bytes">${fmt(f.bytes)}</span></div>`).join('')}</div>` : ''}
         </div>`;
-      }).join('') || '<div class="empty">没有超过阈值的大文件</div>'}</div>
+      }).join('') || '<div class="empty">没有符合条件的大文件</div>'}</div>
       <div class="foot"><span>${sel} 项已选 · ${fmt(selBytes)}</span><span style="margin-left:auto">删除前会再次确认路径与大小</span></div>`;
   }
 
@@ -646,7 +668,7 @@
 
   // ---------- events ----------
   document.addEventListener('click', async e => {
-    const t = e.target.closest('[data-route],[data-toggle-cat],[data-goto-clean],[data-act],[data-app],[data-left],[data-group],[data-bsel],[data-lsel],[data-th],[data-setting],[data-step],[data-setsec],[data-remove-ex],[data-undo],[data-close-overlay],[data-cancel-scan],[data-check-update]');
+    const t = e.target.closest('[data-route],[data-toggle-cat],[data-goto-clean],[data-act],[data-app],[data-left],[data-group],[data-bsel],[data-lsel],[data-th],[data-btype],[data-setting],[data-step],[data-setsec],[data-remove-ex],[data-undo],[data-close-overlay],[data-cancel-scan],[data-check-update]');
     if (!t) return;
     if (t.dataset.route) return go(t.dataset.route);
     if (t.dataset.checkUpdate !== undefined) {
@@ -673,6 +695,12 @@
       const k = t.dataset.group;
       S.expanded.has(k) ? S.expanded.delete(k) : S.expanded.add(k);
       return render();
+    }
+    if (t.dataset.btype) {
+      S.btypes = S.btypes || new Set();
+      const v = t.dataset.btype;
+      S.btypes.has(v) ? S.btypes.delete(v) : S.btypes.add(v);
+      render(); return;
     }
     if (t.dataset.bsel) {
       const p = t.dataset.bsel; S.bsel.has(p) ? S.bsel.delete(p) : S.bsel.add(p); return render();
@@ -735,6 +763,20 @@
         }});
         break;
       }
+      case 'lsel-safe': {
+        S.lsel.clear();
+        (S.groups || []).forEach(g => { if (g.risk !== 'caution') (g.items || []).forEach(it => S.lsel.add(it.path)); });
+        render(); break;
+      }
+      case 'lsel-none': S.lsel.clear(); render(); break;
+      case 'bsel-visible': {
+        S.bsel.clear();
+        const active = S.btypes || new Set();
+        (S.big.files || []).forEach(f => { if (!active.size || active.has(bigType(f))) S.bsel.add(f.path); });
+        render(); break;
+      }
+      case 'bsel-none': S.bsel.clear(); render(); break;
+      case 'btype-none': S.btypes = new Set(); render(); break;
       case 'trash-left': {
         const paths = Array.from(S.lsel);
         if (!paths.length) return;

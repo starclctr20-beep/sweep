@@ -814,6 +814,7 @@ final class Engine {
     }
 
     private var lsCacheURL: URL { support.appendingPathComponent("names.json") }
+    private var lsStampURL: URL { support.appendingPathComponent("lsindex.stamp") }
 
     func loadLSNameCache() {
         guard lsNameCache.isEmpty else { return }
@@ -826,7 +827,7 @@ final class Engine {
     func buildLSNameIndexIfNeeded() {
         if lsIndexing { return }
         loadLSNameCache()
-        if let a = try? fm.attributesOfItem(atPath: lsCacheURL.path),
+        if let a = try? fm.attributesOfItem(atPath: lsStampURL.path),
            let m = a[.modificationDate] as? Date, Date().timeIntervalSince(m) < 7 * 86_400 {
             return
         }
@@ -841,6 +842,10 @@ final class Engine {
             let pipe = Pipe()
             p.standardOutput = pipe
             do { try p.run() } catch { return }
+            let pid = p.processIdentifier
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 25) {
+                if p.isRunning { kill(pid, SIGKILL) }
+            }
             let data = pipe.fileHandleForReading.readDataToEndOfFile()
             p.waitUntilExit()
             guard let text = String(data: data, encoding: .utf8) else { return }
@@ -858,6 +863,7 @@ final class Engine {
             self.lsNameCache = out
             try? FileManager.default.createDirectory(at: self.support, withIntermediateDirectories: true)
             if let d = try? JSONSerialization.data(withJSONObject: out) { try? d.write(to: self.lsCacheURL) }
+            try? Data().write(to: self.lsStampURL)
             self.log("names: ls index \(out.count) entries")
         }
     }
@@ -985,12 +991,7 @@ final class Engine {
         let wanted = Set(groups.keys.map { $0.lowercased() })
         let lsNames: [String: String] = [:]
         let staticNames: [String: String] = [
-            "com.tencent.happymj": "腾讯欢乐麻将",
-            "com.zhitu.majianggame": "麻将经典版",
-            "com.iboysoft.ntfs-assistant-website-zh": "赤友 NTFS 助手",
-            "com.iboysoft.appdiscoverykit": "赤友磁盘工具",
-            "com.iboysoft.drivemanager": "赤友 DiskGeeker",
-            "com.openai.sky.cuaservice": "ChatGPT",
+                                                                        "com.openai.sky.cuaservice": "ChatGPT",
             "com.microsoft.sharepoint-mac": "SharePoint",
             "com.microsoft.syncreporter": "OneDrive 同步报告",
             "com.microsoft.onedrivestandaloneupdater": "OneDrive 更新器",
