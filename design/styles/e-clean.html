@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Sweep · 智能清理</title>
+<link rel="stylesheet" href="app.css">
+<style>
+.hero{display:flex;gap:44px;padding:20px 56px 0;align-items:flex-start}
+.hero .left{flex:1;min-width:0}
+.cap{font-size:12px;color:var(--muted)}
+.num{display:flex;align-items:flex-end;gap:10px;margin-top:3px}
+.num b{font-family:ui-serif,"New York",Georgia,"Songti SC",serif;font-size:76px;line-height:.9;font-weight:500;letter-spacing:-.05em}
+.num span{font-size:19px;color:var(--muted);padding-bottom:8px}
+.risk{margin-top:11px}
+.actions{display:flex;align-items:center;gap:18px;margin-top:16px}
+/* plan */
+.plan{width:352px;flex:0 0 352px;padding:17px 18px 15px}
+.plan h4{font-size:11.5px;font-weight:600;letter-spacing:.01em}
+.prow{display:flex;align-items:baseline;padding:9px 0;border-top:1px solid var(--line);font-size:11px;color:var(--muted)}
+.prow:first-of-type{margin-top:6px}
+.prow b{margin-left:auto;font-size:12px;font-weight:560;color:var(--ink);font-variant-numeric:tabular-nums}
+.pnote{font-size:9.5px;color:var(--dim);line-height:1.55;border-top:1px solid var(--line);padding-top:9px;margin-top:2px}
+/* list */
+.list{margin:14px 56px 0;flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.lhead{height:40px;flex:0 0 40px;display:flex;align-items:center;padding:0 16px;border-bottom:1px solid var(--line)}
+.tabs{display:flex;gap:2px;padding:3px;border-radius:10px;background:rgba(24,28,44,.045)}
+.tabs a{height:26px;padding:0 12px;display:flex;align-items:center;border-radius:8px;font-size:11px;color:var(--muted);text-decoration:none}
+.tabs a.on{background:#fff;color:var(--ink);box-shadow:0 2px 6px rgba(40,46,90,.10)}
+.lhead .sort{margin-left:auto;font-size:10.5px;color:var(--dim);display:flex;align-items:center;gap:6px}
+.lhead .selall{margin-left:16px;display:flex;align-items:center;gap:7px;font-size:10.5px;color:var(--muted)}
+.rows{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.row{flex:1 1 0;min-height:0;display:flex;align-items:center;gap:11px;padding:0 16px;border-top:1px solid var(--line)}
+.row:first-child{border-top:0}
+.row .chk{width:15px;height:15px;flex:0 0 15px}
+.row .nm{font-size:12.5px;font-weight:560;letter-spacing:-.005em}
+.row .mt{font-size:10px;color:var(--dim);margin-top:2px}
+.row .mid{flex:1;min-width:0}
+.row .sz{width:74px;text-align:right;font-size:12.5px;font-weight:560;font-variant-numeric:tabular-nums}
+.row .sz em{font-style:normal;font-size:9.5px;font-weight:400;color:var(--dim);margin-left:2px}
+.row .vw{width:46px;text-align:right;font-size:10.5px;color:var(--indigo);text-decoration:none}
+.row.off .nm,.row.off .sz{color:var(--muted)}
+.lfoot{height:34px;flex:0 0 34px;display:flex;align-items:center;padding:0 16px;border-top:1px solid var(--line);font-size:10.5px;color:var(--dim)}
+.lfoot b{color:var(--ink);font-weight:560}
+.lfoot .r{margin-left:auto;color:var(--muted)}
+</style>
+</head>
+<body>
+<div class="win">
+  <div class="top">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <nav class="nav">
+      <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 13h6V4H4v9Zm0 7h6v-4H4v4Zm10 0h6v-9h-6v9Zm0-16v4h6V4h-6Z"/></svg>概览</a>
+      <a class="on" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1m0-12.8-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>智能清理</a>
+      <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16l-1.5 12.5a2 2 0 0 1-2 1.5h-9a2 2 0 0 1-2-1.5L4 7Zm4 0V5a4 4 0 0 1 8 0v2"/></svg>卸载应用</a>
+      <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7h18v13H3zM8 7V4h8v3"/></svg>空间分析</a>
+      <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h4"/></svg>大文件</a>
+
+      <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>设置</a>
+    </nav>
+    <div class="tools">
+      <div class="icobtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-3.5-3.5"/></svg></div>
+      <div class="icobtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 5v6h-6"/></svg></div>
+    </div>
+  </div>
+
+  <div class="head">
+    <div class="kicker">SMART CLEAN · 智能清理</div>
+    <div class="meta">已扫描 128,402 个文件 · 8 类命中 · 6.4s</div>
+  </div>
+
+  <div class="hero">
+    <div class="left">
+      <div class="cap">本次可释放</div>
+      <div class="num"><b>12.4</b><span>GB</span></div>
+      <div class="risk">
+        <span class="rk safe"><i class="g"></i><b>安全 11.2 GB</b>&nbsp;· 7 类</span>
+        <span class="rk warn"><i class="a"></i><b>需确认 1.24 GB</b>&nbsp;· 废纸篓</span>
+      </div>
+      <div class="actions">
+        <a class="btn" href="#">清理 11.2 GB 安全项 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a>
+        <a class="link" href="#">全不选</a>
+      </div>
+    </div>
+
+    <aside class="plan card">
+      <h4>本次清理计划</h4>
+      <div class="prow">将清理<b>11.2 GB</b></div>
+      <div class="prow">涉及<b>7 类 · 44 个文件</b></div>
+      <div class="prow">去向<b>废纸篓</b></div>
+      <div class="prow">可还原<b>30 天</b></div>
+      <div class="pnote">不含废纸篓 1.24 GB，需单独确认。清理前会再次校验路径、符号链接与文件大小。</div>
+    </aside>
+  </div>
+
+  <section class="list card">
+    <div class="lhead">
+      <div class="tabs"><a class="on" href="#">推荐</a><a href="#">安全 7</a><a href="#">全部 8</a></div>
+      <span class="sort">按占用排序 <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="m6 9 6 6 6-6"/></svg></span>
+      <span class="selall"><i class="check on" style="width:13px;height:13px;flex:0 0 13px"></i>全选</span>
+    </div>
+    <div class="rows">
+      <div class="row">
+        <i class="check on chk"></i>
+        <div class="icheck" style="background:rgba(79,70,229,.10)"><svg viewBox="0 0 24 24" fill="none" stroke="#4f46e5" stroke-width="1.9"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z"/></svg></div>
+        <div class="mid"><div class="nm">系统缓存</div><div class="mt">~/Library/Caches · 可重建 · 12 项</div></div>
+        <span class="vd safe">安全</span><div class="sz">3.28 <em>GB</em></div><a class="vw" href="#">查看</a>
+      </div>
+      <div class="row">
+        <i class="check on chk"></i>
+        <div class="icheck" style="background:rgba(31,156,136,.12)"><svg viewBox="0 0 24 24" fill="none" stroke="#1f9c88" stroke-width="1.9"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z"/></svg></div>
+        <div class="mid"><div class="nm">开发者缓存</div><div class="mt">DerivedData · npm · brew · 8 项</div></div>
+        <span class="vd safe">安全</span><div class="sz">3.12 <em>GB</em></div><a class="vw" href="#">查看</a>
+      </div>
+      <div class="row">
+        <i class="check on chk"></i>
+        <div class="icheck" style="background:rgba(201,131,42,.13)"><svg viewBox="0 0 24 24" fill="none" stroke="#c9832a" stroke-width="1.9"><path d="M3.5 7h17v13.5h-17z"/><path d="M3.5 7 7 3.5h10L20.5 7M9 11h6"/></svg></div>
+        <div class="mid"><div class="nm">旧安装包</div><div class="mt">~/Downloads · 90 天前 .dmg · 5 项</div></div>
+        <span class="vd safe">安全</span><div class="sz">1.90 <em>GB</em></div><a class="vw" href="#">查看</a>
+      </div>
+      <div class="row off">
+        <i class="check chk"></i>
+        <div class="icheck" style="background:rgba(184,117,31,.14)"><svg viewBox="0 0 24 24" fill="none" stroke="#b8751f" stroke-width="1.9"><path d="M4 7h16l-1.5 12.5a2 2 0 0 1-2 1.5h-9a2 2 0 0 1-2-1.5L4 7Z"/><path d="M8 7V5a4 4 0 0 1 8 0v2"/></svg></div>
+        <div class="mid"><div class="nm">废纸篓</div><div class="mt">所有宗卷 · 清空后不可恢复 · 1 项</div></div>
+        <span class="vd warn">注意</span><div class="sz">1.24 <em>GB</em></div><a class="vw" href="#">查看</a>
+      </div>
+      <div class="row">
+        <i class="check on chk"></i>
+        <div class="icheck" style="background:rgba(59,130,246,.12)"><svg viewBox="0 0 24 24" fill="none" stroke="#3b82f6" stroke-width="1.9"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c4 4.6 4 12.4 0 17"/></svg></div>
+        <div class="mid"><div class="nm">浏览器缓存</div><div class="mt">Safari / Chrome · 不影响登录 · 4 项</div></div>
+        <span class="vd safe">安全</span><div class="sz">906 <em>MB</em></div><a class="vw" href="#">查看</a>
+      </div>
+      <div class="row">
+        <i class="check on chk"></i>
+        <div class="icheck" style="background:rgba(120,124,140,.10)"><svg viewBox="0 0 24 24" fill="none" stroke="#6b6f80" stroke-width="1.9"><path d="M6 3.5h8l4 4v13H6z"/><path d="M14 3.5v4h4M9 12h6M9 15.5h6"/></svg></div>
+        <div class="mid"><div class="nm">应用日志</div><div class="mt">~/Library/Logs · 保留最近 7 天 · 9 项</div></div>
+        <span class="vd safe">安全</span><div class="sz">812 <em>MB</em></div><a class="vw" href="#">查看</a>
+      </div>
+      <div class="row">
+        <i class="check on chk"></i>
+        <div class="icheck" style="background:rgba(139,92,246,.12)"><svg viewBox="0 0 24 24" fill="none" stroke="#8b5cf6" stroke-width="1.9"><path d="M3.5 6.5h17v12h-17z"/><path d="m4 7 8 6 8-6"/></svg></div>
+        <div class="mid"><div class="nm">邮件附件</div><div class="mt">Mail Downloads · 可重新下载 · 4 项</div></div>
+        <span class="vd safe">安全</span><div class="sz">660 <em>MB</em></div><a class="vw" href="#">查看</a>
+      </div>
+      <div class="row">
+        <i class="check on chk"></i>
+        <div class="icheck" style="background:rgba(31,174,94,.12)"><svg viewBox="0 0 24 24" fill="none" stroke="#1f9c88" stroke-width="1.9"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></svg></div>
+        <div class="mid"><div class="nm">模拟器缓存</div><div class="mt">不可用的 iOS 运行时 · 2 项</div></div>
+        <span class="vd safe">安全</span><div class="sz">500 <em>MB</em></div><a class="vw" href="#">查看</a>
+      </div>
+    </div>
+    <div class="lfoot"><span>已选 <b>7 类</b> · 44 个文件</span><span class="r">预计释放 <b>11.2 GB</b></span></div>
+  </section>
+
+  <div class="foot">
+    <span class="dot"></span><span>删除先移入废纸篓 · 30 天内可还原</span>
+    <div class="r"><span>规则库 2026.12.13</span><span>已跳过 3 个正在使用的文件</span></div>
+  </div>
+</div>
+</body>
+</html>
