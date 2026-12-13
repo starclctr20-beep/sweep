@@ -4,3 +4,4 @@ native/dist/
 *.dmg
 
 /dist/
+.cache/
