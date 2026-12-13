@@ -6,8 +6,8 @@
     <key>CFBundleDisplayName</key><string>Sweep 一扫</string>
     <key>CFBundleIdentifier</key><string>com.sweep.app</string>
     <key>CFBundleExecutable</key><string>Sweep</string>
-    <key>CFBundleVersion</key><string>1.0.6</string>
-    <key>CFBundleShortVersionString</key><string>1.0.6</string>
+    <key>CFBundleVersion</key><string>1.0.7</string>
+    <key>CFBundleShortVersionString</key><string>1.0.7</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
