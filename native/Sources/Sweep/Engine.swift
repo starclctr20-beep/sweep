@@ -534,6 +534,25 @@ final class Engine {
 
     // MARK: - apps
 
+    private func appIconData(_ path: String) -> String {
+        if !Thread.isMainThread {
+            return DispatchQueue.main.sync { self.appIconData(path) }
+        }
+        let img = NSWorkspace.shared.icon(forFile: path)
+        let side = 64
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: side, pixelsHigh: side,
+                                         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                                         isPlanar: false, colorSpaceName: .deviceRGB,
+                                         bytesPerRow: 0, bitsPerPixel: 0) else { return "" }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        img.draw(in: NSRect(x: 0, y: 0, width: side, height: side),
+                 from: .zero, operation: .copy, fraction: 1)
+        NSGraphicsContext.restoreGraphicsState()
+        guard let png = rep.representation(using: .png, properties: [:]) else { return "" }
+        return "data:image/png;base64," + png.base64EncodedString()
+    }
+
     func appList(cancel: CancelToken, progress: ([String: Any]) -> Void) -> [[String: Any]] {
         var out: [[String: Any]] = []
         var seen = Set<String>()
@@ -555,8 +574,10 @@ final class Engine {
                 let ver = (b.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? ""
                 let bytes = sizeKB(u.path)
                 let used = (try? u.resourceValues(forKeys: [.contentAccessDateKey]))?.contentAccessDate
+                let ic = appIconData(u.path)
                 out.append(["path": u.path, "name": name, "bundleId": bid, "version": ver,
-                            "bytes": bytes, "lastUsed": used.map { Int($0.timeIntervalSince1970) } ?? 0])
+                            "bytes": bytes, "lastUsed": used.map { Int($0.timeIntervalSince1970) } ?? 0,
+                            "icon": ic])
             }
         }
         out.sort { ($0["bytes"] as? Int64 ?? 0) > ($1["bytes"] as? Int64 ?? 0) }
