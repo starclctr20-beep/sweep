@@ -490,18 +490,21 @@
 
   // ---------- leftovers ----------
   async function ensureLeftovers() {
-    if (S.groups) return;
+    if (S.groups || S.leftLoading) return;
+    S.leftLoading = true;
     try { const r = await cmd('leftovers'); S.groups = r.groups || []; }
-    catch (e) { toast(e.message); }
+    catch (e) { S.groups = []; S.leftErr = e.message; }
+    S.leftLoading = false;
     render();
   }
   function leftoversView() {
     if (!S.groups) { setTimeout(ensureLeftovers, 50); return `<div class="empty"><span class="spinner"></span>正在对照已安装应用…</div>`; }
-    const groups = S.groups.map((g, i) => {
+    if (S.leftErr) return `<div class="empty">读取失败：${esc(S.leftErr)}<br><span style="font-size:9px;color:var(--dim)">可尝试重新打开页面</span></div>`;
+    const groups = [...S.groups].sort((a, b) => (b.bytes || 0) - (a.bytes || 0)).map((g, i) => {
       const open = S.expanded.has('g' + i);
       const risk = g.risk === 'caution';
       return `<div class="group">
-        <div class="ghead" data-group="g${i}"><span class="gname">${esc(g.name)}</span><span class="tag ${risk ? 'a' : 'g'}">${risk ? '需确认' : '安全'}</span><span style="color:var(--dim);font-size:9px">${g.items.length} 项</span><span class="gmeta">${fmt(g.bytes)}</span></div>
+        <div class="ghead" data-group="g${i}"><div class="gtxt"><span class="gname">${esc(g.title || g.name)}</span>${g.title ? `<span class="gsub">${esc(g.name)}</span>` : ''}</div><span class="tag ${risk ? 'a' : 'g'}">${risk ? '需确认' : '安全'}</span><span style="color:var(--dim);font-size:9px">${g.items.length} 项</span><span class="gmeta">${fmt(g.bytes)}</span></div>
         ${open ? `<div class="gitems">${g.items.map(it => `<div class="row"><span class="chk ${S.lsel.has(it.path) ? 'on' : ''}" data-lsel="${esc(it.path)}"></span><div class="rowtxt"><b>${esc(it.label)}</b><span>${esc(it.path)}</span></div><span class="bytes">${fmt(it.bytes)}</span></div>`).join('')}</div>` : ''}
       </div>`;
     }).join('');
@@ -509,7 +512,7 @@
     const bytes = (S.groups || []).flatMap(g => g.items).filter(i => S.lsel.has(i.path)).reduce((a, i) => a + i.bytes, 0);
     const total = (S.groups || []).reduce((a, g) => a + g.bytes, 0);
     return `<div class="pagehead"><div><div class="kicker">HISTORY · 历史残留</div>
-      <div class="num">${fmt(total)}<i>可分拣</i></div>
+      <div class="num">${fmt(total)}<i>可清理</i></div>
       <div class="meta">这些是以前卸载后留下的文件（常见于直接把 App 拖进废纸篓）· ${(S.groups || []).length} 组 · ${(S.groups || []).reduce((a,g)=>a+(g.items||[]).length,0)} 项 · 只读大小与元数据</div></div>
       <div class="spacer"></div><button class="btn primary" data-act="trash-left" ${sel ? '' : 'disabled'}>清理 ${sel} 项 · ${fmt(bytes)}</button></div>
       <div class="card" style="flex:1;min-height:0;overflow:auto;padding:12px">${groups || '<div class="empty">没有发现历史残留</div>'}</div>`;
