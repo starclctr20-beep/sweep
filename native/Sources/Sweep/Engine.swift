@@ -636,8 +636,16 @@ final class Engine {
                     usleep(100_000)
                 }
                 if unique.contains(where: { !$0.isTerminated }) {
-                    return ["freed": 0, "count": 0, "running": true,
-                            "errors": ["\(name) 仍在运行，请手动退出后再试"]]
+                    let pids = unique.filter { !$0.isTerminated }.map { $0.processIdentifier }
+                    adminKill(pids)
+                    let hard = Date().addingTimeInterval(2)
+                    while Date() < hard && unique.contains(where: { !$0.isTerminated }) {
+                        usleep(100_000)
+                    }
+                    if unique.contains(where: { !$0.isTerminated }) {
+                        return ["freed": 0, "count": 0, "running": true,
+                                "errors": ["\(name) 仍在运行，请手动退出后再试"]]
+                    }
                 }
             }
         }
@@ -739,6 +747,35 @@ final class Engine {
             log("admin spawn failed: \(path) — \(error)")
         }
         return (nil, lastError)
+    }
+
+    func runningInfo(app: [String: Any]) -> [String: Any] {
+        guard let path = app["path"] as? String else { return ["count": 0, "apps": []] }
+        var list: [NSRunningApplication] = []
+        if let bid = Bundle(path: path)?.bundleIdentifier {
+            list += NSRunningApplication.runningApplications(withBundleIdentifier: bid)
+        }
+        list += NSWorkspace.shared.runningApplications.filter {
+            $0.executableURL?.path.hasPrefix(path + "/") == true
+        }
+        let unique = Dictionary(grouping: list, by: { $0.processIdentifier }).compactMap { $0.value.first }
+        let items = unique.map { app -> [String: Any] in
+            ["pid": app.processIdentifier,
+             "name": app.localizedName ?? (app.executableURL?.lastPathComponent ?? "进程"),
+             "path": app.executableURL?.path ?? ""]
+        }
+        return ["count": items.count, "apps": items]
+    }
+
+    private func adminKill(_ pids: [Int32]) {
+        for pid in pids {
+            let script = "do shell script \"kill -TERM \(pid)\" with administrator privileges"
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+            p.arguments = ["-e", script]
+            p.standardOutput = Pipe(); p.standardError = Pipe()
+            try? p.run(); p.waitUntilExit()
+        }
     }
 
     func installedBundleIDs() -> Set<String> {

@@ -44,6 +44,9 @@ final class Bridge: NSObject, WKScriptMessageHandler {
         case "appDetail":
             let app = args["app"] as? [String: Any] ?? [:]
             queue.async { self.replyOnMain(id, ["leftovers": self.engine.leftoverCandidates(for: app)]) }
+        case "running":
+            let app = args["app"] as? [String: Any] ?? [:]
+            queue.async { self.replyOnMain(id, self.engine.runningInfo(app: app)) }
         case "uninstall":
             let app = args["app"] as? [String: Any] ?? [:]
             let leftovers = args["leftovers"] as? [String] ?? []
