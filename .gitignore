@@ -2,3 +2,5 @@
 native/build/
 native/dist/
 *.dmg
+
+/dist/
