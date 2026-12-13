@@ -12,7 +12,13 @@
     browser: { icon:'globe',  color:'#3b82f6', risk:'safe' },
     logs:    { icon:'doc',    color:'#6b7280', risk:'safe' },
     mail:    { icon:'mail',   color:'#8b5cf6', risk:'safe' },
-    sim:     { icon:'phone',  color:'#10b981', risk:'safe' }
+    sim:     { icon:'phone',  color:'#10b981', risk:'safe' },
+    appcache:{ icon:'folder', color:'#7c5cf0', risk:'safe' },
+    applogs: { icon:'doc',    color:'#8b5cf6', risk:'safe' },
+    iosbackup:{ icon:'phone', color:'#d97706', risk:'caution' },
+    iosupdates:{ icon:'box',  color:'#d97706', risk:'caution' },
+    archives:{ icon:'box',    color:'#b45309', risk:'caution' },
+    simdata: { icon:'phone',  color:'#0e9f6e', risk:'caution' }
   };
   const ICONS = {
     folder:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>',
@@ -126,6 +132,7 @@
       const r = await cmd('scan');
       S.scan = r; S.sel.clear();
       r.categories.forEach(c => { if (c.risk === 'safe') S.sel.add(c.id); });
+      cmd('appData').then(a => { S.appData = a; render(); }).catch(() => {});
     } catch (e) {
       toast(e.message || '扫描失败');
     } finally {
@@ -279,6 +286,7 @@
           <div class="risk">
             <span class="pill green"><i class="dot"></i>安全 ${GBf(safe)} GB · ${cats.filter(c => c.risk === 'safe').length} 类</span>
             ${caution > 0 ? `<span class="pill amber"><i class="dot"></i>需确认 ${GBf(caution)} GB · ${cats.filter(c => c.risk !== 'safe').length} 类</span>` : ''}
+            ${(S.appData && S.appData.total > 0) ? `<span class="pill amber" data-act="appdata" style="cursor:pointer"><i class="dot"></i>应用数据 ${GBf(S.appData.total)} GB · 只读查看 ›</span>` : ''}
           </div>
           <div class="act">
             <button class="btn primary" data-act="clean-safe">清理 ${GBf(safe)} GB 安全项</button>
@@ -773,6 +781,12 @@
     if (t.dataset.setsec) { S.setSection = t.dataset.setsec; return render(); }
     if (t.dataset.removeEx) {
       const r = await cmd('settings', { patch: { removeExcluded: t.dataset.removeEx } }); S.settings = r.settings; return render();
+    }
+    if (t.dataset.act === 'appdata') {
+      const apps = (S.appData && S.appData.apps) || [];
+      const rows = apps.slice(0, 12).map(a => `<div style="display:flex;justify-content:space-between;gap:16px;padding:6px 0;border-top:1px solid rgba(24,28,44,.06)"><span>${esc(a.title)}</span><b>${fmt(a.bytes)}</b></div>`).join('');
+      confirmModal({ title: '应用数据（只读）', ok: '知道了', body: `这些是 App 容器中的聊天记录、文档和数据库，不属于可安全重建的缓存，Sweep 不会把它们放入「安全项」。<br><br>${rows}${apps.length > 12 ? `<div style="color:var(--dim);padding-top:6px">另有 ${apps.length - 12} 个较小的应用</div>` : ''}<br>需要释放空间，请在 Finder 中自行确认，或使用应用内的清理功能。`, onOk: () => {} });
+      return;
     }
     switch (t.dataset.act) {
       case 'clean-safe':

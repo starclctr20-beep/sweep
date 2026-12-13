@@ -70,6 +70,8 @@ final class Bridge: NSObject, WKScriptMessageHandler {
                 let r = self.engine.bigFiles(threshold: th, cancel: token) { p in self.event("progress", p) }
                 self.replyOnMain(id, r)
             }
+        case "appData":
+            queue.async { self.replyOnMain(id, self.engine.appData()) }
         case "fileMeta":
             let paths = args["paths"] as? [String] ?? []
             DispatchQueue.main.async { self.replyOnMain(id, self.engine.fileMeta(paths: paths)) }

@@ -2,6 +2,24 @@
 
 All notable changes to Sweep are documented here. The format follows Keep a Changelog; versions follow SemVer.
 
+## [1.2.0] - 2026-12-13
+### Added
+- Scan coverage: app container caches and logs, browser roots (Safari/Chrome/Edge/Firefox/Brave/Opera/Vivaldi/Arc/Orion), developer caches (Xcode, Homebrew, npm, Yarn, pnpm, CocoaPods, pip, Gradle, Composer), iOS update files, Xcode archives, simulator data, and iOS backups.
+- Read-only **App Data** inventory: per-app container sizes (chat history, documents, databases) shown in a separate modal and never included in the safe-selection total.
+- Category colors and icons for all new scan groups.
+
+### Fixed
+- Double counting between system, browser, and developer caches.
+- Several categories measured whole roots instead of individual targets.
+- Bundle version is injected at build time; packages no longer report 1.1.0.
+
+### Compatibility
+- Universal binary (arm64 + x86_64), deployment target macOS 13.0, dynamic home and application paths, no machine-specific IDs.
+
+## [1.1.8] - 2026-12-13
+### Changed
+- Large files: group headers describe the type of data (chat files, cache, application data, logs) instead of showing raw paths.
+
 ## [1.1.7] - 2026-12-13
 ### Added
 - Large files: resolve the owning app for each path (container Bundle ID, known vendor directories, default opener for user documents) and show the app icon plus display name in group headers.

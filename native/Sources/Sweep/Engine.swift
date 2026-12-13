@@ -280,37 +280,57 @@ final class Engine {
 
     // MARK: - categories
 
+    private func browserCacheRoots() -> [String] {
+        let caches = home.appendingPathComponent("Library/Caches").path
+        return ["com.apple.Safari", "Google", "com.microsoft.edgemac", "Firefox",
+                "com.brave.Browser", "com.operasoftware.Opera", "com.vivaldi.Vivaldi",
+                "company.thebrowser.Browser", "com.kagi.kagimacOS"].map { caches + "/" + $0 }
+    }
+
+    private func developerCacheRoots() -> [String] {
+        let lib = home.appendingPathComponent("Library").path
+        return [lib + "/Developer/Xcode/DerivedData", lib + "/Caches/Homebrew",
+                lib + "/Caches/Yarn", lib + "/Caches/pnpm", lib + "/Caches/CocoaPods",
+                lib + "/Caches/pip", home.path + "/.npm/_cacache",
+                home.path + "/.cache/pip", home.path + "/.pnpm-store",
+                home.path + "/.gradle/caches", home.path + "/.composer/cache"]
+    }
+
     func specs() -> [CategorySpec] {
         let lib = home.appendingPathComponent("Library").path
         let caches = lib + "/Caches"
         var list: [CategorySpec] = []
-        list.append(CategorySpec(id: "cache", title: "系统缓存", subtitle: "~/Library/Caches · 可重建的应用与系统缓存",
+        list.append(CategorySpec(id: "cache", title: "系统缓存", subtitle: "~/Library/Caches · 可重建；浏览器与开发缓存单列",
                                  risk: "safe", kind: "children", roots: [caches]))
-        var dev: [String] = [lib + "/Developer/Xcode/DerivedData",
-                             lib + "/Developer/CoreSimulator/Caches",
-                             lib + "/Caches/Homebrew",
-                             home.path + "/.npm/_cacache"]
-        if let d = try? fm.contentsOfDirectory(atPath: lib + "/Developer/Xcode") {
-            for n in d where n.hasPrefix("Archives") { dev.append(lib + "/Developer/Xcode/" + n) }
-        }
-        list.append(CategorySpec(id: "dev", title: "开发者缓存", subtitle: "DerivedData · npm · Homebrew",
-                                 risk: "safe", kind: "children", roots: dev))
-        list.append(CategorySpec(id: "installer", title: "旧安装包", subtitle: "~/Downloads 中 90 天前的 .dmg / .pkg",
-                                 risk: "safe", kind: "files", roots: [home.path + "/Downloads"],
-                                 ext: ["dmg", "pkg", "iso"], minAgeDays: 90))
-        list.append(CategorySpec(id: "trash", title: "废纸篓", subtitle: "所有卷 · 清空后不可恢复",
-                                 risk: "caution", kind: "children", roots: [home.path + "/.Trash"], permanent: true))
-        list.append(CategorySpec(id: "browser", title: "浏览器缓存", subtitle: "Safari / Chrome · 不影响登录状态",
-                                 risk: "safe", kind: "children", roots: [caches + "/com.apple.Safari",
-                                                                        caches + "/Google/Chrome",
-                                                                        caches + "/com.microsoft.edgemac",
-                                                                        caches + "/Firefox"]))
-        list.append(CategorySpec(id: "logs", title: "日志与报告", subtitle: "~/Library/Logs · 保留最近 7 天",
+        list.append(CategorySpec(id: "dev", title: "开发者缓存", subtitle: "Xcode · Homebrew · npm · Yarn · pnpm · CocoaPods",
+                                 risk: "safe", kind: "children", roots: developerCacheRoots()))
+        list.append(CategorySpec(id: "browser", title: "浏览器缓存", subtitle: "Safari / Chrome / Edge / Firefox 等 · 不含登录状态",
+                                 risk: "safe", kind: "children", roots: browserCacheRoots()))
+        list.append(CategorySpec(id: "appcache", title: "应用缓存", subtitle: "各 App 容器与共享容器内的 Caches · 可重建",
+                                 risk: "safe", kind: "appcaches", roots: [lib + "/Containers", lib + "/Group Containers"]))
+        list.append(CategorySpec(id: "applogs", title: "应用日志", subtitle: "各 App 容器与共享容器内的 Logs · 不含文档",
+                                 risk: "safe", kind: "applogs", roots: [lib + "/Containers", lib + "/Group Containers"]))
+        list.append(CategorySpec(id: "logs", title: "日志与报告", subtitle: "~/Library/Logs · 仅 7 天前的日志和崩溃报告",
                                  risk: "safe", kind: "logs", roots: [lib + "/Logs"], minAgeDays: 7))
-        list.append(CategorySpec(id: "mail", title: "邮件附件", subtitle: "Mail Downloads · 可重新下载",
-                                 risk: "safe", kind: "attachments", roots: [lib + "/Mail"]))
-        list.append(CategorySpec(id: "sim", title: "模拟器缓存", subtitle: "不可用的 iOS 运行时与设备缓存",
+        list.append(CategorySpec(id: "sim", title: "模拟器缓存", subtitle: "CoreSimulator/Caches · 不含模拟器用户数据",
                                  risk: "safe", kind: "children", roots: [lib + "/Developer/CoreSimulator/Caches"]))
+        list.append(CategorySpec(id: "mail", title: "邮件附件缓存", subtitle: "Mail Downloads · 可从邮件重新下载",
+                                 risk: "safe", kind: "attachments", roots: [lib + "/Mail"]))
+        list.append(CategorySpec(id: "installer", title: "旧安装包", subtitle: "~/Downloads 中 90 天前的 .dmg / .pkg / .iso · 需确认",
+                                 risk: "caution", kind: "files", roots: [home.path + "/Downloads"],
+                                 ext: ["dmg", "pkg", "iso"], minAgeDays: 90))
+        list.append(CategorySpec(id: "iosupdates", title: "iOS 更新文件", subtitle: "30 天前的 .ipsw 固件包 · 需确认",
+                                 risk: "caution", kind: "files", roots: [lib + "/iTunes/iPhone Software Updates",
+                                                                          lib + "/iTunes/iPad Software Updates"],
+                                 ext: ["ipsw"], minAgeDays: 30))
+        list.append(CategorySpec(id: "archives", title: "Xcode 归档", subtitle: "Xcode/Archives · 含构建产物，需逐项确认",
+                                 risk: "caution", kind: "children", roots: [lib + "/Developer/Xcode/Archives"]))
+        list.append(CategorySpec(id: "simdata", title: "模拟器数据", subtitle: "CoreSimulator/Devices · 含虚拟设备数据，需确认",
+                                 risk: "caution", kind: "children", roots: [lib + "/Developer/CoreSimulator/Devices"]))
+        list.append(CategorySpec(id: "iosbackup", title: "iOS 设备备份", subtitle: "MobileSync/Backup · 含设备备份，需确认",
+                                 risk: "caution", kind: "children", roots: [lib + "/Application Support/MobileSync/Backup"]))
+        list.append(CategorySpec(id: "trash", title: "废纸篓", subtitle: "清空后不可恢复 · 需确认",
+                                 risk: "caution", kind: "children", roots: [home.path + "/.Trash"], permanent: true))
         return list
     }
 
@@ -380,45 +400,59 @@ final class Engine {
         return out
     }
 
+    private func appContainerTargets(_ spec: CategorySpec, leaf: String) -> [URL] {
+        var out: [URL] = []
+        for root in spec.roots {
+            guard let names = try? fm.contentsOfDirectory(atPath: root) else { continue }
+            for n in names {
+                let container = root + "/" + n
+                if isExcluded(container) { continue }
+                let candidate = root.contains("Group Containers")
+                    ? container + "/Library/" + leaf
+                    : container + "/Data/Library/" + leaf
+                if fm.fileExists(atPath: candidate) && !isExcluded(candidate) {
+                    out.append(URL(fileURLWithPath: candidate))
+                }
+            }
+        }
+        return out
+    }
+
     private func targets(for spec: CategorySpec) -> [URL] {
         switch spec.kind {
         case "files": return fileTargets(spec)
         case "logs": return logTargets(spec)
         case "attachments": return mailTargets(spec)
+        case "appcaches": return appContainerTargets(spec, leaf: "Caches")
+        case "applogs": return appContainerTargets(spec, leaf: "Logs")
         default:
             var out: [URL] = []
             for root in spec.roots { out.append(contentsOf: children(root)) }
+            if spec.id == "cache" {
+                let reserved = Set(browserCacheRoots() + developerCacheRoots().filter { $0.hasPrefix(home.path + "/Library/Caches/") })
+                out.removeAll { u in
+                    reserved.contains { r in u.path == r || r.hasPrefix(u.path + "/") }
+                }
+            }
             return out
         }
     }
 
     private func measure(_ spec: CategorySpec, cancel: CancelToken, progress: (String, Int64) -> Void) -> (Int64, Int) {
-        var bytes: Int64 = 0
-        var files = 0
-        for root in spec.roots {
-            if cancel.cancelled { break }
-            progress(root, bytes)
-            guard fm.fileExists(atPath: root) else { continue }
-            switch spec.kind {
-            case "files":
-                for u in fileTargets(spec) {
-                    bytes += (try? u.resourceValues(forKeys: [.fileSizeKey]))?.fileSize.map(Int64.init) ?? 0
-                    files += 1
-                }
-            case "logs":
-                let t = logTargets(spec)
-                for u in t { bytes += (try? u.resourceValues(forKeys: [.fileSizeKey]))?.fileSize.map(Int64.init) ?? 0 }
-                files = t.count
-            case "attachments":
-                let t = mailTargets(spec)
-                for u in t { bytes += (try? u.resourceValues(forKeys: [.fileSizeKey]))?.fileSize.map(Int64.init) ?? 0 }
-                files = t.count
-            default:
-                bytes += sizeKB(root)
-                files += countFiles(root)
-            }
+        if cancel.cancelled { return (0, 0) }
+        progress(spec.roots.first ?? spec.title, 0)
+        let targets = targets(for: spec)
+        guard !targets.isEmpty else { return (0, 0) }
+        if ["appcaches", "applogs", "children"].contains(spec.kind) {
+            let sizes = duSizes(targets.map { $0.path })
+            return (sizes.values.reduce(0, +), targets.count)
         }
-        return (bytes, files)
+        var bytes: Int64 = 0
+        for u in targets {
+            if cancel.cancelled { break }
+            bytes += (try? u.resourceValues(forKeys: [.fileSizeKey]))?.fileSize.map(Int64.init) ?? 0
+        }
+        return (bytes, targets.count)
     }
 
     // MARK: - scan
@@ -1077,6 +1111,51 @@ final class Engine {
         files.sort { ($0["bytes"] as? Int64 ?? 0) > ($1["bytes"] as? Int64 ?? 0) }
 
         return ["files": files, "total": total, "threshold": threshold]
+    }
+
+    func appData() -> [String: Any] {
+        let lib = home.appendingPathComponent("Library").path
+        var rows: [(String, String, Int64)] = []
+        for (root, isGroup) in [(lib + "/Containers", false), (lib + "/Group Containers", true)] {
+            guard let names = try? fm.contentsOfDirectory(atPath: root) else { continue }
+            var paths: [String] = []
+            var ids: [String] = []
+            for n in names {
+                if n.lowercased().hasPrefix("com.apple.") { continue }
+                let p = root + "/" + n
+                guard fm.fileExists(atPath: p) else { continue }
+                var bid = n
+                if isGroup, let dot = n.firstIndex(of: "."), n[..<dot].count >= 8 {
+                    bid = String(n[n.index(after: dot)...])
+                }
+                paths.append(p); ids.append(bid)
+            }
+            let sizes = duSizes(paths)
+            for (i, p) in paths.enumerated() {
+                if let b = sizes[p], b > 0 { rows.append((ids[i], p, b)) }
+            }
+        }
+        rows.sort { $0.2 > $1.2 }
+        let installed = installedNameMap()
+        let names: [String: String] = [
+            "com.tencent.xinwechat": "微信", "com.bot.neotix.doubao": "豆包",
+            "com.tencent.qqmusicmac": "QQ音乐", "com.bytedance.douyin.desktop": "抖音",
+            "com.kingsoft.wpsoffice.mac": "WPS Office", "org.p0deje.maccy": "Maccy"
+        ]
+        var apps: [[String: Any]] = []
+        for (bid, path, b) in rows.prefix(30) {
+            let key = bid.lowercased()
+            let title = names[key] ?? installed[key] ?? prettifyBundle(bid)
+            apps.append(["bundle": bid, "title": title, "path": path, "bytes": b])
+        }
+        return ["total": rows.reduce(Int64(0)) { $0 + $1.2 }, "apps": apps, "count": rows.count]
+    }
+
+    private func prettifyBundle(_ id: String) -> String {
+        var parts = id.split(separator: ".").map(String.init)
+        if let f = parts.first?.lowercased(), ["com", "org", "net", "io", "cn", "co", "me"].contains(f) { parts.removeFirst() }
+        if parts.count >= 2, parts[0].lowercased() == parts[1].lowercased() { parts.removeFirst() }
+        return parts.map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
     }
 
     func fileMeta(paths: [String]) -> [String: Any] {

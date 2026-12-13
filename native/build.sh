@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSION="1.1.8"
+VERSION="1.2.0"
 APP="build/Sweep.app"
 DIST="dist"
 WITH_DMG="${1:-}"
@@ -40,6 +40,7 @@ echo "==> bundle"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp build/Sweep "$APP/Contents/MacOS/Sweep"
 cp Info.plist "$APP/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$APP/Contents/Info.plist"
 cp -R Resources/ui "$APP/Contents/Resources/ui"
 # cache-bust ui assets so WKWebView never serves a stale script after an update
 UI="$APP/Contents/Resources/ui"
