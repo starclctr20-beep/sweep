@@ -424,22 +424,38 @@
   async function doUninstall(withLeftovers) {
     const a = S.app; if (!a) return;
     const leftovers = withLeftovers ? Array.from(S.leftSel) : [];
-    confirmModal({
-      title: '卸载 ' + a.name,
-      body: `会先退出应用，再把应用与 ${leftovers.length} 项残留移入废纸篓，可在 30 天内撤销。`,
-      ok: '卸载',
-      onOk: async () => {
-        showBusy('正在卸载');
-        try {
-          const r = await cmd('uninstall', { app: a, leftovers });
-          hideBusy();
-          if (r.running) { toast(r.errors && r.errors[0] ? r.errors[0] : '应用正在运行，请先退出'); render(); return; }
-          const fail = !!(r.errors && r.errors.length);
-          doneOverlay(r, (r.count === 0 && fail ? '未能卸载 · ' : (fail ? '部分完成 · ' : '已卸载 ')) + a.name);
-          S.apps = null; S.app = null; S.detail = null; startScan(true);
-        } catch (e) { hideBusy(); toast(e.message); }
-      }
-    });
+    let info = { count: 0, apps: [] };
+    try { info = await cmd('running', { app: a }); } catch (e) {}
+    const go = () => runUninstall(a, leftovers);
+    if (info.count > 0) {
+      const names = (info.apps || []).slice(0, 4).map(p => `${esc(p.name)}（PID ${p.pid}）`).join('、');
+      confirmModal({
+        title: `${a.name} 正在运行`,
+        body: `检测到 ${info.count} 个相关进程：${names}。<br>继续会先退出应用再删除，<b>未保存的修改可能丢失</b>。`,
+        ok: '退出并卸载',
+        danger: true,
+        onOk: go
+      });
+    } else {
+      confirmModal({
+        title: '卸载 ' + a.name,
+        body: `应用与 ${leftovers.length} 项残留会被移入废纸篓，可在 30 天内撤销。`,
+        ok: '卸载',
+        onOk: go
+      });
+    }
+  }
+
+  async function runUninstall(a, leftovers) {
+    showBusy('正在卸载');
+    try {
+      const r = await cmd('uninstall', { app: a, leftovers });
+      hideBusy();
+      if (r.running) { toast(r.errors && r.errors[0] ? r.errors[0] : '应用正在运行，请先退出'); render(); return; }
+      const fail = !!(r.errors && r.errors.length);
+      doneOverlay(r, (r.count === 0 && fail ? '未能卸载 · ' : (fail ? '部分完成 · ' : '已卸载 ')) + a.name);
+      S.apps = null; S.app = null; S.detail = null; startScan(true);
+    } catch (e) { hideBusy(); toast(e.message); }
   }
 
   // ---------- leftovers ----------
