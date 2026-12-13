@@ -62,6 +62,8 @@ final class Engine {
     private(set) var journal: [JournalEntry]
 
     private let support: URL
+    private var lsNameCache: [String: String] = [:]
+    private var lsIndexing = false
     private let configURL: URL
     private let journalURL: URL
 
@@ -591,7 +593,20 @@ final class Engine {
             }
         }
         out.sort { ($0["bytes"] as? Int64 ?? 0) > ($1["bytes"] as? Int64 ?? 0) }
+        loadLSNameCache()
+        for a in out {
+            if let bid = (a["bundleId"] as? String)?.lowercased(), let nm = a["name"] as? String, !nm.isEmpty {
+                lsNameCache[bid] = nm
+            }
+        }
+        saveNameCache()
         return out
+    }
+
+    private func saveNameCache() {
+        try? fm.createDirectory(at: support, withIntermediateDirectories: true)
+        guard let d = try? JSONSerialization.data(withJSONObject: lsNameCache) else { NSLog("SWEEP names encode fail"); return }
+        try? d.write(to: lsCacheURL)
     }
 
     func leftoverCandidates(for app: [String: Any]) -> [[String: Any]] {
@@ -618,6 +633,9 @@ final class Engine {
     }
 
     func uninstall(app: [String: Any], leftovers: [String]) -> [String: Any] {
+        if let bid = (app["bundleId"] as? String)?.lowercased(), let nm = app["name"] as? String, !nm.isEmpty {
+            loadLSNameCache(); lsNameCache[bid] = nm; saveNameCache()
+        }
         var items: [JournalItem] = []
         var freed: Int64 = 0
         var errors: [String] = []
@@ -778,6 +796,72 @@ final class Engine {
         }
     }
 
+
+    // MARK: - names
+    func installedNameMap() -> [String: String] {
+        var map: [String: String] = [:]
+        for dir in ["/Applications", "/System/Applications", home.appendingPathComponent("Applications").path] {
+            guard let items = try? fm.contentsOfDirectory(at: URL(fileURLWithPath: dir), includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else { continue }
+            for u in items where u.pathExtension.lowercased() == "app" {
+                guard let b = Bundle(url: u), let bid = b.bundleIdentifier?.lowercased() else { continue }
+                let name = (b.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
+                    ?? (b.object(forInfoDictionaryKey: "CFBundleName") as? String)
+                    ?? u.deletingPathExtension().lastPathComponent
+                if !name.isEmpty { map[bid] = name }
+            }
+        }
+        return map
+    }
+
+    private var lsCacheURL: URL { support.appendingPathComponent("names.json") }
+
+    func loadLSNameCache() {
+        guard lsNameCache.isEmpty else { return }
+        guard let d = try? Data(contentsOf: lsCacheURL),
+              let o = try? JSONSerialization.jsonObject(with: d) as? [String: String] else { return }
+        lsNameCache = o
+    }
+
+    /// Builds bundle-id → display-name index from LaunchServices once a week.
+    func buildLSNameIndexIfNeeded() {
+        if lsIndexing { return }
+        loadLSNameCache()
+        if let a = try? fm.attributesOfItem(atPath: lsCacheURL.path),
+           let m = a[.modificationDate] as? Date, Date().timeIntervalSince(m) < 7 * 86_400 {
+            return
+        }
+        lsIndexing = true
+        DispatchQueue.global(qos: .utility).async {
+            defer { self.lsIndexing = false }
+            let exe = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+            guard FileManager.default.isExecutableFile(atPath: exe) else { return }
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: exe)
+            p.arguments = ["-dump"]
+            let pipe = Pipe()
+            p.standardOutput = pipe
+            do { try p.run() } catch { return }
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            p.waitUntilExit()
+            guard let text = String(data: data, encoding: .utf8) else { return }
+            var out: [String: String] = self.lsNameCache
+            var cur = ""
+            for raw in text.split(separator: "\n") {
+                let t = raw.trimmingCharacters(in: .whitespaces)
+                if t.hasPrefix("bundle id:") {
+                    cur = String(t.dropFirst("bundle id:".count)).trimmingCharacters(in: .whitespaces)
+                } else if t.hasPrefix("name:"), !cur.isEmpty {
+                    let n = String(t.dropFirst("name:".count)).trimmingCharacters(in: .whitespaces)
+                    if !n.isEmpty, out[cur.lowercased()] == nil { out[cur.lowercased()] = n }
+                }
+            }
+            self.lsNameCache = out
+            try? FileManager.default.createDirectory(at: self.support, withIntermediateDirectories: true)
+            if let d = try? JSONSerialization.data(withJSONObject: out) { try? d.write(to: self.lsCacheURL) }
+            self.log("names: ls index \(out.count) entries")
+        }
+    }
+
     func installedBundleIDs() -> Set<String> {
         var ids = Set<String>()
         for dir in ["/Applications", home.appendingPathComponent("Applications").path] {
@@ -893,6 +977,11 @@ final class Engine {
             if parts.count >= 2, parts[0].lowercased() == parts[1].lowercased() { parts.removeFirst() }
             return parts.map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
         }
+        loadLSNameCache()
+        let installedNames = installedNameMap()
+        var merged = lsNameCache
+        for (k, v) in installedNames where merged[k] == nil { merged[k] = v }
+        if merged.count != lsNameCache.count { lsNameCache = merged; saveNameCache() }
         let wanted = Set(groups.keys.map { $0.lowercased() })
         let lsNames: [String: String] = [:]
         let staticNames: [String: String] = [
@@ -916,7 +1005,7 @@ final class Engine {
             if bytes < 512 { return nil }
             let risk = items.contains(where: { ($0["risk"] as? String) == "caution" }) ? "caution" : "safe"
             let id = (g["name"] as? String) ?? ""
-            let title = lsNames[id.lowercased()] ?? staticNames[id.lowercased()] ?? prettify(id)
+            let title = staticNames[id.lowercased()] ?? lsNameCache[id.lowercased()] ?? installedNames[id.lowercased()] ?? prettify(id)
             return ["name": id, "title": title, "risk": risk, "bytes": bytes, "items": items]
         }.sorted { ($0["bytes"] as? Int64 ?? 0) > ($1["bytes"] as? Int64 ?? 0) }
     }
