@@ -200,6 +200,29 @@
   window.SweepDebug = { doneOverlay, fmtParts, fmt };
 
   // ---------- overview ----------
+  function adjustDisk(freed) {
+    if (!freed) return;
+    [S.scan && S.scan.disk, S.boot && S.boot.disk].forEach(d => {
+      if (!d) return;
+      d.used = Math.max(0, d.used - freed);
+      d.free += freed;
+    });
+  }
+  function applyCleanLocal(ids, freed) {
+    if (S.scan) {
+      const gone = S.scan.categories.filter(c => ids.includes(c.id));
+      gone.forEach(c => {
+        S.scan.totalBytes -= c.bytes;
+        S.scan.files -= c.files;
+        if (c.risk === 'safe') S.scan.safeBytes -= c.bytes; else S.scan.cautionBytes -= c.bytes;
+        S.sel.delete(c.id);
+      });
+      S.scan.categories = S.scan.categories.filter(c => !ids.includes(c.id));
+    }
+    adjustDisk(freed);
+    S.stale = false;
+  }
+
   function overviewView() {
     const b = S.boot || { disk: { total: 0, used: 0, free: 0 }, permission: true };
     const disk = (S.scan && S.scan.disk) || b.disk;
@@ -246,6 +269,7 @@
 
     return `
       ${b.permission ? '' : `<div class="banner">部分目录需要「完全磁盘访问权限」才能统计完整。<span class="link" data-act="privacy">去授权</span></div>`}
+      ${S.stale ? `<div class="banner">数据已变化，重新扫描后更新。<span class="link" data-act="rescan">重新扫描</span></div>` : ''}
       <div class="heroRow">
         <section class="hero">
           <div class="cap">可释放空间</div>
@@ -258,6 +282,7 @@
           <div class="act">
             <button class="btn primary" data-act="clean-safe">清理 ${GBf(safe)} GB 安全项</button>
             <button class="btn ghost" data-route="clean">查看明细</button>
+            <button class="btn line" data-act="rescan">重新扫描</button>
           </div>
         </section>
         <section class="store">
@@ -338,7 +363,7 @@
           const r = await cmd('clean', { ids });
           hideScan();
           doneOverlay(r, '清理完成');
-          startScan(true);
+          applyCleanLocal(ids, r.freed || 0);
         } catch (e) { hideBusy(); toast(e.message); }
       }
     });
@@ -454,7 +479,10 @@
       if (r.running) { toast(r.errors && r.errors[0] ? r.errors[0] : '应用正在运行，请先退出'); render(); return; }
       const fail = !!(r.errors && r.errors.length);
       doneOverlay(r, (r.count === 0 && fail ? '未能卸载 · ' : (fail ? '部分完成 · ' : '已卸载 ')) + a.name);
-      S.apps = null; S.app = null; S.detail = null; startScan(true);
+      if (S.apps && a && a.id) S.apps = S.apps.filter(x => x.id !== a.id);
+      if (S.apps && S.apps.length === 0) S.apps = [];
+      S.app = null; S.detail = null;
+      adjustDisk(r.freed || 0);
     } catch (e) { hideBusy(); toast(e.message); }
   }
 
@@ -652,11 +680,11 @@
     if (t.dataset.undo) {
       try { const r = await cmd('undo', { journalId: t.dataset.undo }); toast(`已恢复 ${r.restored || 0} 项`); }
       catch (err) { toast(err.message); }
-      $('#overlay').classList.add('hidden'); startScan(true); return;
+      $('#overlay').classList.add('hidden'); S.stale = true; render(); return;
     }
     if (t.dataset.closeOverlay !== undefined) {
       const o = $('#overlay'); o.classList.add('hidden'); o.innerHTML = '';
-      if (S.route === 'uninstall') { S.apps = null; S.app = null; S.detail = null; }
+      if (S.route === 'uninstall') { S.app = null; S.detail = null; }
       render();
       return;
     }
@@ -717,6 +745,7 @@
       }
       case 'privacy': cmd('openPrivacy'); break;
       case 'refresh': startScan(); break;
+      case 'rescan': startScan(); break;
     }
   });
 
