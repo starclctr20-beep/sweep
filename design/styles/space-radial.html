@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>Sweep · 空间分析 · 雷达</title>
+<link rel="stylesheet" href="app.css">
+<style>
+body{background:
+ radial-gradient(800px 600px at 10% -10%,#151a3a 0%,transparent 62%),
+ radial-gradient(700px 560px at 100% 0%,#241a3a 0%,transparent 58%),
+ radial-gradient(900px 700px at 60% 110%,#0e2230 0%,transparent 60%),
+ linear-gradient(140deg,#07080f 0%,#0c0e1a 52%,#0a0d18 100%)}
+.win{background:linear-gradient(160deg,rgba(22,25,46,.94),rgba(10,12,22,.97) 62%,rgba(10,12,22,.98));backdrop-filter:none;border:1px solid rgba(255,255,255,.07);box-shadow:0 46px 110px rgba(0,0,0,.62),0 1px 0 rgba(255,255,255,.06) inset}
+.nav{background:rgba(255,255,255,.045);border-color:rgba(255,255,255,.07);box-shadow:none}
+.nav a{color:#9aa0b8} .nav a svg{opacity:.6}
+.nav a.on{background:rgba(255,255,255,.10);color:#f2f3fa;box-shadow:none}
+.icobtn{background:rgba(255,255,255,.05);border-color:rgba(255,255,255,.08);box-shadow:none}
+.icobtn svg{stroke:#c9cde0}
+.head .kicker{color:#6f7590} .head .meta{color:#6f7590}
+.hero{display:flex;gap:40px;padding:14px 56px 0;align-items:flex-start}
+.cap{font-size:11px;color:#8b91aa}
+.num{display:flex;align-items:flex-end;gap:9px;margin-top:2px}
+.num b{font-family:ui-serif,"New York",Georgia,"Songti SC",serif;font-size:58px;line-height:.94;font-weight:500;letter-spacing:-.05em;color:#f4f5fb}
+.num span{font-size:15px;color:#9aa0b8;padding-bottom:5px}
+.sub{font-size:10.5px;color:#7b8199;margin-top:8px}
+.legend{display:grid;grid-template-columns:auto auto;gap:8px 28px;padding-top:8px}
+.lg{display:flex;align-items:center;gap:7px;font-size:10.5px;color:#9aa0b8;min-width:140px}
+.lg i{width:7px;height:7px;border-radius:50%}
+.lg b{margin-left:auto;color:#e8eaf4;font-weight:560;font-size:11px}
+.work{display:flex;gap:16px;padding:12px 56px 0;flex:1;min-height:0}
+.chart{flex:1;min-width:0;border-radius:22px;background:rgba(255,255,255,.028);border:1px solid rgba(255,255,255,.07);position:relative;overflow:hidden;display:flex;flex-direction:column}
+.chart .ch{height:38px;flex:0 0 38px;display:flex;align-items:center;padding:0 18px;font-size:11px;color:#8b91aa;border-bottom:1px solid rgba(255,255,255,.06)}
+.chart .ch b{color:#e8eaf4;font-weight:560;font-size:11.5px;margin-right:8px}
+.chart .ch .r{margin-left:auto;display:flex;gap:2px;padding:3px;border-radius:8px;background:rgba(255,255,255,.05)}
+.chart .ch .r a{height:22px;padding:0 9px;border-radius:6px;display:flex;align-items:center;font-size:9.5px;color:#9aa0b8;text-decoration:none}
+.chart .ch .r a.on{background:rgba(255,255,255,.12);color:#f2f3fa}
+.chart .cv{flex:1;min-height:0;display:grid;place-items:center}
+svg{width:100%;height:100%}
+.rail{width:322px;flex:0 0 322px;border-radius:22px;background:rgba(255,255,255,.028);border:1px solid rgba(255,255,255,.07);display:flex;flex-direction:column;overflow:hidden}
+.rh{height:38px;flex:0 0 38px;display:flex;align-items:center;padding:0 14px;border-bottom:1px solid rgba(255,255,255,.06)}
+.rh b{font-size:11.5px;font-weight:560;color:#e8eaf4} .rh a{margin-left:auto;font-size:10px;color:#9aa0b8;text-decoration:none}
+.rrow{flex:1 1 0;min-height:0;display:flex;align-items:center;gap:10px;padding:0 14px;border-top:1px solid rgba(255,255,255,.06)}
+.rrow:first-of-type{border-top:0}
+.ric{width:28px;height:28px;flex:0 0 28px;border-radius:9px;display:grid;place-items:center;background:rgba(255,255,255,.06)}
+.ric svg{width:13px;height:13px}
+.rn{font-size:11px;font-weight:560;color:#e8eaf4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rm{font-size:9px;color:#7b8199;margin-top:2px}
+.mid{flex:1;min-width:0}
+.sz{font-size:11.5px;font-weight:560;color:#e8eaf4;font-variant-numeric:tabular-nums}
+.go{font-size:9.5px;color:#5ee0b8;text-decoration:none;padding:3px 7px;border-radius:6px;background:rgba(94,224,184,.10);white-space:nowrap}
+.rfoot{padding:9px 14px 11px;border-top:1px solid rgba(255,255,255,.06);font-size:8.5px;color:#6f7590;line-height:1.5}
+.foot{border-top:1px solid rgba(255,255,255,.07);color:#6f7590}
+.foot .dot{background:#5ee0b8;box-shadow:0 0 0 3px rgba(94,224,184,.14)}
+</style></head><body>
+<div class="win">
+  <div class="top">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <nav class="nav">
+      <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 13h6V4H4v9Zm0 7h6v-4H4v4Zm10 0h6v-9h-6v9Zm0-16v4h6V4h-6Z"/></svg>概览</a>
+      <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1m0-12.8-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>智能清理</a>
+      <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16l-1.5 12.5a2 2 0 0 1-2 1.5h-9a2 2 0 0 1-2-1.5L4 7Zm4 0V5a4 4 0 0 1 8 0v2"/></svg>卸载应用</a>
+      <a class="on" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7h18v13H3zM8 7V4h8v3"/></svg>空间分析</a>
+    </nav>
+    <div class="tools"><div class="icobtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-3.5-3.5"/></svg></div><div class="icobtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 5v6h-6"/></svg></div></div>
+  </div>
+
+  <div class="head"><div class="kicker">SPACE · 空间分析</div><div class="meta">512 GB · 128,402 个文件 · 统计于 09:14</div></div>
+
+  <div class="hero">
+    <div style="flex:1"><div class="cap">已使用</div><div class="num"><b>318.6</b><span>GB</span></div><div class="sub">共 512 GB · 剩余 193.4 GB · 占用 62% · 12 个主要空间</div></div>
+    <div class="legend">
+      <div class="lg"><i style="background:#7b74ff"></i>应用<b>96.2</b></div>
+      <div class="lg"><i style="background:#35c7ab"></i>系统<b>48.4</b></div>
+      <div class="lg"><i style="background:#e8b158"></i>文档<b>88.0</b></div>
+      <div class="lg"><i style="background:#6a6f88"></i>其他<b>86.0</b></div>
+    </div>
+  </div>
+
+  <div class="work">
+    <section class="chart">
+      <div class="ch"><b>空间雷达</b>角度均分 · 半径 = 占用大小
+        <div class="r"><a class="on" href="#">按文件夹</a><a href="#">按类别</a></div>
+      </div>
+      <div class="cv">
+        <svg viewBox="0 0 720 544">
+          <circle cx="360" cy="272" r="238" fill="none" stroke="rgba(255,255,255,.045)" stroke-dasharray="3 6"/>
+          <circle cx="360" cy="272" r="178" fill="none" stroke="rgba(255,255,255,.035)" stroke-dasharray="3 6"/>
+          <circle cx="360" cy="272" r="118" fill="none" stroke="rgba(255,255,255,.03)" stroke-dasharray="3 6"/>
+<path d="M 360.0 214.0 L 360.0 32.0 A 240.0 240.0 0 0 1 480.0 64.2 L 389.0 221.8 A 58 58 0 0 0 360.0 214.0 Z" fill="#7b74ff" fill-opacity=".88" stroke="#0b0d18" stroke-width="2.5"/>
+<path d="M 389.0 221.8 L 477.3 68.8 A 234.7 234.7 0 0 1 563.2 154.7 L 410.2 243.0 A 58 58 0 0 0 389.0 221.8 Z" fill="#35c7ab" fill-opacity=".88" stroke="#0b0d18" stroke-width="2.5"/>
+<path d="M 410.2 243.0 L 528.9 174.5 A 195.1 195.1 0 0 1 555.1 272.0 L 418.0 272.0 A 58 58 0 0 0 410.2 243.0 Z" fill="#6a6f88" fill-opacity=".88" stroke="#0b0d18" stroke-width="2.5"/>
+<path d="M 418.0 272.0 L 552.7 272.0 A 192.7 192.7 0 0 1 526.9 368.4 L 410.2 301.0 A 58 58 0 0 0 418.0 272.0 Z" fill="#e8b158" fill-opacity=".88" stroke="#0b0d18" stroke-width="2.5"/>
+<path d="M 410.2 301.0 L 516.9 362.6 A 181.2 181.2 0 0 1 450.6 428.9 L 389.0 322.2 A 58 58 0 0 0 410.2 301.0 Z" fill="#d9a340" fill-opacity=".88" stroke="#0b0d18" stroke-width="2.5"/>
+<path d="M 389.0 322.2 L 445.6 420.2 A 171.1 171.1 0 0 1 360.0 443.1 L 360.0 330.0 A 58 58 0 0 0 389.0 322.2 Z" fill="#c99654" fill-opacity=".88" stroke="#0b0d18" stroke-width="2.5"/>
+<path d="M 360.0 330.0 L 360.0 429.6 A 157.6 157.6 0 0 1 281.2 408.5 L 331.0 322.2 A 58 58 0 0 0 360.0 330.0 Z" fill="#8b84ff" fill-opacity=".88" stroke="#0b0d18" stroke-width="2.5"/>
+<path d="M 331.0 322.2 L 287.6 397.4 A 144.8 144.8 0 0 1 234.6 344.4 L 309.8 301.0 A 58 58 0 0 0 331.0 322.2 Z" fill="#5b9bff" fill-opacity=".88" stroke="#0b0d18" stroke-width="2.5"/>
+<path d="M 309.8 301.0 L 238.9 341.9 A 139.8 139.8 0 0 1 220.2 272.0 L 302.0 272.0 A 58 58 0 0 0 309.8 301.0 Z" fill="#a78bfa" fill-opacity=".88" stroke="#0b0d18" stroke-width="2.5"/>
+<path d="M 302.0 272.0 L 224.2 272.0 A 135.8 135.8 0 0 1 242.4 204.1 L 309.8 243.0 A 58 58 0 0 0 302.0 272.0 Z" fill="#4bbfae" fill-opacity=".88" stroke="#0b0d18" stroke-width="2.5"/>
+<path d="M 309.8 243.0 L 247.3 206.9 A 130.1 130.1 0 0 1 294.9 159.3 L 331.0 221.8 A 58 58 0 0 0 309.8 243.0 Z" fill="#b99a6b" fill-opacity=".88" stroke="#0b0d18" stroke-width="2.5"/>
+<path d="M 331.0 221.8 L 297.6 163.9 A 124.8 124.8 0 0 1 360.0 147.2 L 360.0 214.0 A 58 58 0 0 0 331.0 221.8 Z" fill="#6d68f0" fill-opacity=".88" stroke="#0b0d18" stroke-width="2.5"/>
+<text x="427.3" y="20.9" text-anchor="start" font-size="11" fill="#dfe3f2" font-weight="560">~/Library</text><text x="427.3" y="32.9" text-anchor="start" font-size="9" fill="#8b91aa">62.4 GB</text>
+<text x="540.1" y="91.9" text-anchor="start" font-size="11" fill="#dfe3f2" font-weight="560">/Applications</text><text x="540.1" y="103.9" text-anchor="start" font-size="9" fill="#8b91aa">58.8 GB</text>
+<text x="567.8" y="216.3" text-anchor="start" font-size="11" fill="#dfe3f2" font-weight="560">其他</text><text x="567.8" y="228.3" text-anchor="start" font-size="9" fill="#8b91aa">35.4 GB</text>
+<text x="565.5" y="327.1" text-anchor="start" font-size="11" fill="#dfe3f2" font-weight="560">~/Documents</text><text x="565.5" y="339.1" text-anchor="start" font-size="9" fill="#8b91aa">34.2 GB</text>
+<text x="502.3" y="414.3" text-anchor="start" font-size="11" fill="#dfe3f2" font-weight="560">~/Pictures</text><text x="502.3" y="426.3" text-anchor="start" font-size="9" fill="#8b91aa">28.6 GB</text>
+<text x="409.5" y="456.6" text-anchor="start" font-size="11" fill="#dfe3f2" font-weight="560">~/Movies</text><text x="409.5" y="468.6" text-anchor="start" font-size="9" fill="#8b91aa">24.1 GB</text>
+<text x="314.0" y="443.6" text-anchor="end" font-size="11" fill="#dfe3f2" font-weight="560">Xcode 缓存</text><text x="314.0" y="455.6" text-anchor="end" font-size="9" fill="#8b91aa">18.7 GB</text>
+<text x="243.5" y="388.5" text-anchor="end" font-size="11" fill="#dfe3f2" font-weight="560">Docker.raw</text><text x="243.5" y="400.5" text-anchor="end" font-size="9" fill="#8b91aa">14.2 GB</text>
+<text x="205.7" y="313.4" text-anchor="end" font-size="11" fill="#dfe3f2" font-weight="560">~/Downloads</text><text x="205.7" y="325.4" text-anchor="end" font-size="9" fill="#8b91aa">12.6 GB</text>
+<text x="209.5" y="231.7" text-anchor="end" font-size="11" fill="#dfe3f2" font-weight="560">iOS 支持文件</text><text x="209.5" y="243.7" text-anchor="end" font-size="9" fill="#8b91aa">11.4 GB</text>
+<text x="253.8" y="165.8" text-anchor="end" font-size="11" fill="#dfe3f2" font-weight="560">~/Music</text><text x="253.8" y="177.8" text-anchor="end" font-size="9" fill="#8b91aa">9.8 GB</text>
+<text x="322.5" y="132.2" text-anchor="end" font-size="11" fill="#dfe3f2" font-weight="560">~/Library/Caches</text><text x="322.5" y="144.2" text-anchor="end" font-size="9" fill="#8b91aa">8.4 GB</text>
+          <circle cx="360" cy="272" r="56" fill="#0c0f1c" stroke="rgba(255,255,255,.10)"/>
+          <text x="360" y="268" text-anchor="middle" font-family="ui-serif,Georgia,'Songti SC',serif" font-size="26" fill="#f4f5fb">318.6</text>
+          <text x="360" y="286" text-anchor="middle" font-size="8.5" fill="#8b91aa" letter-spacing=".12em">GB 已使用</text>
+        </svg>
+      </div>
+    </section>
+
+    <aside class="rail">
+      <div class="rh"><b>最值得看</b><a href="#">全部 ›</a></div>
+      <div class="rrow"><div class="ric"><svg viewBox="0 0 24 24" fill="none" stroke="#8b84ff" stroke-width="1.9"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z"/></svg></div><div class="mid"><div class="rn">Xcode 编译缓存</div><div class="rm">DerivedData · 可重新生成</div></div><div class="sz">18.7 GB</div><a class="go" href="#">清理</a></div>
+      <div class="rrow"><div class="ric"><svg viewBox="0 0 24 24" fill="none" stroke="#5b9bff" stroke-width="1.9"><path d="M3.5 8h17v9.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V8Z"/><path d="M3.5 8 8 4h8l4.5 4"/></svg></div><div class="mid"><div class="rn">Docker.raw</div><div class="rm">未运行容器 · 可收缩</div></div><div class="sz">14.2 GB</div><a class="go" href="#">查看</a></div>
+      <div class="rrow"><div class="ric"><svg viewBox="0 0 24 24" fill="none" stroke="#4bbfae" stroke-width="1.9"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></svg></div><div class="mid"><div class="rn">iOS 支持文件</div><div class="rm">3 个旧设备 · 可清理</div></div><div class="sz">11.4 GB</div><a class="go" href="#">清理</a></div>
+      <div class="rrow"><div class="ric"><svg viewBox="0 0 24 24" fill="none" stroke="#e8b158" stroke-width="1.9"><path d="M4 7h16l-1.5 12.5a2 2 0 0 1-2 1.5h-9a2 2 0 0 1-2-1.5L4 7Z"/><path d="M8 7V5a4 4 0 0 1 8 0v2"/></svg></div><div class="mid"><div class="rn">废纸篓</div><div class="rm">3 天未清空 · 不可恢复</div></div><div class="sz">1.24 GB</div><a class="go" href="#">清空</a></div>
+      <div class="rfoot">半径按平方根缩放，面积仍成比例。悬停高亮，点击下钻到子目录。</div>
+    </aside>
+  </div>
+
+  <div class="foot"><span class="dot"></span><span>本地统计 · 不读取文件内容 · 不下钻系统保护目录</span><div class="r"><span>规则库 2026.12.13</span><span>快照 09:14</span></div></div>
+</div>
+</body></html>
