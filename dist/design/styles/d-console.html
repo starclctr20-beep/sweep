@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Sweep · 方案 D 暗色控制台</title>
+<style>
+:root{--bg:#08090c;--win:#0b0d12;--card:#10141b;--line:#1d2430;--text:#e8edf5;--muted:#8a94a6;--dim:#596274;--mint:#5eead4;--violet:#a78bfa;--amber:#fbbf24;--rose:#fb7185}
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:1440px;height:900px;overflow:hidden;background:var(--bg);color:var(--text);display:flex;align-items:center;justify-content:center;
+ font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC",sans-serif;-webkit-font-smoothing:antialiased;
+ background:
+  linear-gradient(rgba(94,234,212,.035) 1px,transparent 1px) 0 0/100% 34px,
+  linear-gradient(90deg,rgba(94,234,212,.035) 1px,transparent 1px) 0 0/34px 100%,
+  radial-gradient(900px 500px at 50% -10%,#12202a,#08090c 70%)}
+.win{width:1360px;height:820px;background:var(--win);border:1px solid #202836;border-radius:16px;overflow:hidden;
+ box-shadow:0 50px 120px rgba(0,0,0,.7),0 1px 0 rgba(255,255,255,.06) inset;display:flex;flex-direction:column}
+.mono{font-family:ui-monospace,"SF Mono",Menlo,monospace}
+/* top */
+.top{height:50px;flex:0 0 50px;display:flex;align-items:center;gap:16px;padding:0 20px;border-bottom:1px solid var(--line);background:#0c0f15}
+.lights{display:flex;gap:7px}.lights i{width:11px;height:11px;border-radius:50%}
+.lights i:nth-child(1){background:#ff5f57}.lights i:nth-child(2){background:#febc2e}.lights i:nth-child(3){background:#28c840}
+.crumb{font-size:11px;color:var(--dim);letter-spacing:.04em}
+.crumb b{color:#c9d3e2;font-weight:500}
+.crumb i{font-style:normal;margin:0 7px;color:#2f3a4a}
+.ready{margin-left:auto;display:flex;align-items:center;gap:7px;font-size:10px;letter-spacing:.14em;color:var(--mint)}
+.ready .p{width:6px;height:6px;border-radius:50%;background:var(--mint);box-shadow:0 0 10px var(--mint)}
+.scanbtn{height:30px;padding:0 13px;border-radius:8px;border:1px solid #2a3140;background:#151a23;color:#cfd8e6;font-size:11px;display:flex;align-items:center;gap:7px}
+/* head */
+.head{padding:18px 30px 14px;display:flex;align-items:flex-end}
+.head .k{font-size:9.5px;letter-spacing:.22em;color:var(--dim)}
+.head h1{font-size:22px;font-weight:600;letter-spacing:-.01em;margin-top:5px}
+.head .meta{margin-left:auto;font-size:10px;color:var(--dim);text-align:right;line-height:1.7}
+.head .meta b{color:var(--muted);font-weight:500}
+/* grid */
+.grid{flex:1;min-height:0;padding:0 30px 22px;display:grid;grid-template-columns:repeat(12,1fr);grid-template-rows:236px minmax(0,1fr);gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;position:relative;overflow:hidden}
+.card .ch{display:flex;align-items:center;padding:13px 16px 0;font-size:9.5px;letter-spacing:.18em;color:var(--dim)}
+.card .ch a{margin-left:auto;letter-spacing:.02em;font-size:10px;color:var(--muted);text-decoration:none}
+/* hero */
+.hero{grid-column:span 8;display:flex;padding:0;background:linear-gradient(120deg,#111923 0%,#0e141c 55%,#0f1520 100%)}
+.hero::before{content:"";position:absolute;left:-80px;top:-120px;width:420px;height:420px;border-radius:50%;
+ background:radial-gradient(closest-side,rgba(94,234,212,.16),transparent 70%)}
+.hero .left{padding:20px 22px;display:flex;flex-direction:column;width:46%}
+.hero .lab{font-size:9.5px;letter-spacing:.2em;color:var(--mint);opacity:.85}
+.hero .num{display:flex;align-items:baseline;gap:6px;margin-top:10px}
+.hero .num b{font-size:56px;line-height:1;font-weight:600;letter-spacing:-.045em;font-family:ui-monospace,"SF Mono",Menlo,monospace}
+.hero .num span{font-size:14px;color:var(--mint);letter-spacing:.04em}
+.hero .cap{font-size:10.5px;color:var(--muted);margin-top:9px;line-height:1.7}
+.hero .cap b{color:#cfd8e6;font-weight:500}
+.hero .btn{margin-top:auto;height:38px;border-radius:9px;background:var(--mint);color:#04201c;font-size:12px;font-weight:650;display:flex;align-items:center;justify-content:center;gap:8px;text-decoration:none}
+.hero .right{flex:1;border-left:1px solid var(--line);padding:16px 18px;display:flex;flex-direction:column;justify-content:center;gap:9px}
+.bar{display:grid;grid-template-columns:66px 1fr 58px;align-items:center;gap:10px;font-size:10px;color:var(--muted)}
+.bar .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar .track{height:5px;border-radius:99px;background:#1a2029;overflow:hidden}
+.bar .fill{height:100%;border-radius:99px}
+.bar b{text-align:right;font-weight:500;color:#cfd8e6;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10px}
+/* ring */
+.ringcard{grid-column:span 4;padding:0}
+.ringcard .ch{padding-bottom:0}
+.ringbody{display:flex;align-items:center;gap:6px;padding:2px 12px 12px;height:calc(100% - 30px)}
+.ring{position:relative;width:150px;height:150px;flex:0 0 150px}
+.ring .c{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.ring .c b{font-size:20px;font-weight:600;letter-spacing:-.02em;font-family:ui-monospace,"SF Mono",Menlo,monospace}
+.ring .c span{font-size:9px;color:var(--dim);margin-top:2px}
+.leg{flex:1;display:flex;flex-direction:column;gap:9px}
+.leg div{display:flex;align-items:center;gap:7px;font-size:10px;color:var(--muted)}
+.leg i{width:6px;height:6px;border-radius:2px}
+.leg b{margin-left:auto;font-weight:500;color:#cfd8e6;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10px}
+/* rec */
+.rec{grid-column:span 7;display:flex;flex-direction:column;min-height:0}
+.rows{flex:1;display:flex;flex-direction:column;padding:0 16px 10px}
+.row{flex:1;display:flex;align-items:center;gap:12px;border-top:1px solid #171d26;min-height:0}
+.row:first-child{border-top:0}
+.rt{width:28px;height:28px;border-radius:8px;background:#151b24;border:1px solid #1f2734;display:grid;place-items:center;flex:0 0 28px}
+.rt svg{width:13px;height:13px}
+.rn{font-size:12px;font-weight:520;color:#dbe3ee}
+.rd{font-size:10px;color:var(--dim);margin-top:2px}
+.rs{margin-left:auto;display:flex;align-items:center;gap:10px}
+.rs b{font-size:11px;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-weight:500;color:#cfd8e6}
+.act{font-size:9.5px;letter-spacing:.06em;padding:4px 9px;border-radius:6px;border:1px solid #2a3140;color:var(--muted);text-transform:uppercase}
+.act.hi{color:var(--mint);border-color:rgba(94,234,212,.3);background:rgba(94,234,212,.07)}
+/* side */
+.side{grid-column:span 5;display:flex;flex-direction:column;min-height:0;gap:14px;background:none;border:0;overflow:visible}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:12px;display:flex;flex-direction:column;overflow:hidden}
+.panel .ch{padding:11px 15px 0;font-size:9px;letter-spacing:.18em;color:var(--dim)}
+.sys{flex:0 0 auto;padding-bottom:4px}
+.sys .sr{display:flex;align-items:center;gap:8px;padding:7px 15px;font-size:10.5px;color:var(--muted)}
+.sys .sr b{margin-left:auto;color:#cfd8e6;font-weight:500;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:10px}
+.sys .sr .ok{color:var(--mint);margin-left:auto;display:flex;align-items:center;gap:6px;font-family:inherit}
+.sys .sr .ok i{width:5px;height:5px;border-radius:50%;background:var(--mint);box-shadow:0 0 8px var(--mint)}
+.log{flex:1;min-height:0;font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:9.5px;line-height:1.95;color:#6c7688;padding:4px 15px 10px}
+.log .ln{display:flex;gap:10px;white-space:nowrap;overflow:hidden}
+.log .ts{color:#39424f}
+.log .ok{color:var(--mint)}.log .vi{color:var(--violet)}.log .am{color:var(--amber)}
+/* footer */
+.foot{height:34px;flex:0 0 34px;display:flex;align-items:center;padding:0 30px;border-top:1px solid var(--line);font-size:9px;letter-spacing:.12em;color:#3f4857;background:#0a0c10}
+.foot .r{margin-left:auto;display:flex;gap:18px}
+.foot .r span{color:#4c5666}
+</style>
+</head>
+<body>
+<div class="win">
+  <div class="top">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <div class="crumb mono">sweep <i>/</i> <b>overview</b></div>
+    <div class="ready mono"><span class="p"></span>ENGINE READY</div>
+    <div class="scanbtn mono"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 5v6h-6"/></svg>rescan</div>
+  </div>
+
+  <div class="head">
+    <div><div class="k mono">OVERVIEW</div><h1>概览</h1></div>
+    <div class="meta mono"><b>128,402</b> files · <b>8</b> rules hit · <b>6.4s</b><br>ruleset 2026.12.13 · local only</div>
+  </div>
+
+  <div class="grid">
+    <section class="card hero">
+      <div class="left">
+        <div class="lab mono">SAFE TO REMOVE</div>
+        <div class="num"><b>12.4</b><span>GB</span></div>
+        <div class="cap">45 个文件 · 8 类 · 预计 2 分钟<br>删除前 <b>二次校验</b>，全部移入废纸篓</div>
+        <a class="btn" href="#">查看清理建议 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a>
+      </div>
+      <div class="right">
+        <div class="bar"><span class="t">系统缓存</span><div class="track"><div class="fill" style="width:82%;background:var(--mint)"></div></div><b>3.28 GB</b></div>
+        <div class="bar"><span class="t">开发者</span><div class="track"><div class="fill" style="width:78%;background:var(--violet)"></div></div><b>3.12 GB</b></div>
+        <div class="bar"><span class="t">旧安装包</span><div class="track"><div class="fill" style="width:48%;background:var(--amber)"></div></div><b>1.90 GB</b></div>
+        <div class="bar"><span class="t">废纸篓</span><div class="track"><div class="fill" style="width:31%;background:var(--rose)"></div></div><b>1.24 GB</b></div>
+        <div class="bar"><span class="t">浏览器缓存</span><div class="track"><div class="fill" style="width:23%;background:#60a5fa"></div></div><b>906 MB</b></div>
+        <div class="bar"><span class="t">日志与报告</span><div class="track"><div class="fill" style="width:20%;background:#94a3b8"></div></div><b>812 MB</b></div>
+      </div>
+    </section>
+
+    <section class="card ringcard">
+      <div class="ch mono">STORAGE</div>
+      <div class="ringbody">
+        <div class="ring">
+          <svg width="150" height="150" viewBox="0 0 150 150">
+            <circle cx="75" cy="75" r="55" fill="none" stroke="#171d26" stroke-width="12"/>
+            <g transform="rotate(-90 75 75)" fill="none" stroke-width="12" stroke-linecap="round">
+              <circle cx="75" cy="75" r="55" stroke="#5eead4" stroke-dasharray="94 252" stroke-dashoffset="0"/>
+              <circle cx="75" cy="75" r="55" stroke="#a78bfa" stroke-dasharray="41 305" stroke-dashoffset="-101"/>
+              <circle cx="75" cy="75" r="55" stroke="#fbbf24" stroke-dasharray="85 261" stroke-dashoffset="-149"/>
+              <circle cx="75" cy="75" r="55" stroke="#4b5563" stroke-dasharray="80 266" stroke-dashoffset="-241"/>
+            </g>
+          </svg>
+          <div class="c"><b>318.6</b><span>GB / 512 GB</span></div>
+        </div>
+        <div class="leg">
+          <div><i style="background:#5eead4"></i>应用<b>96.2 GB</b></div>
+          <div><i style="background:#a78bfa"></i>系统<b>48.4 GB</b></div>
+          <div><i style="background:#fbbf24"></i>文档<b>88.0 GB</b></div>
+          <div><i style="background:#4b5563"></i>其他<b>86.0 GB</b></div>
+          <div style="color:#596274;margin-top:2px">剩余 <b style="color:#8a94a6">193.4 GB</b></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card rec">
+      <div class="ch mono">RECOMMENDATIONS · 6 <a href="#">全部 ›</a></div>
+      <div class="rows">
+        <div class="row"><div class="rt"><svg viewBox="0 0 24 24" fill="none" stroke="#5eead4" stroke-width="1.9"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z"/></svg></div>
+          <div><div class="rn">Xcode 编译缓存</div><div class="rd">~/Library/Developer/Xcode/DerivedData</div></div>
+          <div class="rs"><b>3.12 GB</b><span class="act hi">clean</span></div></div>
+        <div class="row"><div class="rt"><svg viewBox="0 0 24 24" fill="none" stroke="#fbbf24" stroke-width="1.9"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></svg></div>
+          <div><div class="rn">旧 iPhone 备份</div><div class="rd">2023 年 4 月 · 设备已不再使用</div></div>
+          <div class="rs"><b>6.84 GB</b><span class="act">open</span></div></div>
+        <div class="row"><div class="rt"><svg viewBox="0 0 24 24" fill="none" stroke="#a78bfa" stroke-width="1.9"><path d="M4 7h16l-1.5 12.5a2 2 0 0 1-2 1.5h-9a2 2 0 0 1-2-1.5L4 7Z"/><path d="M8 7V5a4 4 0 0 1 8 0v2"/></svg></div>
+          <div><div class="rn">30 天未使用的应用</div><div class="rd">4 个应用 · 长期未打开</div></div>
+          <div class="rs"><b>5.62 GB</b><span class="act">open</span></div></div>
+        <div class="row"><div class="rt"><svg viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="1.9"><path d="M4 7h16M9 7V4h6v3m-9 0 1 14h10l1-14"/></svg></div>
+          <div><div class="rn">Homebrew 旧版本</div><div class="rd">旧 Cellar · 下载缓存 · 可重新安装</div></div>
+          <div class="rs"><b>2.41 GB</b><span class="act hi">clean</span></div></div>
+      </div>
+    </section>
+
+    <aside class="side">
+      <div class="panel sys">
+        <div class="ch mono">SYSTEM</div>
+        <div class="sr">内存压力<span class="ok"><i></i>normal</span></div>
+        <div class="sr">可清理空间<b>12.4 GB</b></div>
+        <div class="sr">废纸篓<b>1.24 GB</b></div>
+        <div class="sr">上次清理<b>3d ago</b></div>
+      </div>
+      <div class="panel log">
+        <div class="ch mono">SCAN LOG</div>
+        <div class="log">
+          <div class="ln"><span class="ts">09:14:02</span><span>scan.start</span><span class="ok">roots=3</span></div>
+          <div class="ln"><span class="ts">09:14:08</span><span>scan.done</span><span class="vi">files=128402</span></div>
+          <div class="ln"><span class="ts">09:14:08</span><span>hits=45 · 12.4 GB</span></div>
+          <div class="ln"><span class="ts">09:14:08</span><span>guard.skip</span><span class="am">running=3</span></div>
+          <div class="ln"><span class="ts">09:14:09</span><span class="ok">plan.ready ✓</span><span>items=45</span></div>
+          <div class="ln"><span class="ts">09:14:09</span><span class="vi">journal.open</span><span>undo=30d</span></div>
+          <div class="ln"><span class="ts">09:14:09</span><span>ui.attach</span><span class="ok">ok</span></div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <div class="foot mono"><span>LOCAL ONLY · NO TELEMETRY · TRASH-FIRST · v0.1.0</span><span class="r"><span>ruleset 2026.12.13</span><span>engine 6.4s</span><span>undo window 30d</span></span></div>
+</div>
+</body>
+</html>

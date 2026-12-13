@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sweep</title>
+<link rel="stylesheet" href="ui.css">
+</head>
+<body>
+<div id="win">
+  <header class="topbar">
+    <div class="brand"><span class="mark"></span><b>Sweep</b><span>MACOS CLEANER</span></div>
+    <nav class="nav" id="nav"></nav>
+    <div class="tools">
+      <button class="iconbtn" id="btnRefresh" title="重新扫描"></button>
+      <button class="iconbtn" id="btnSettings" title="设置"></button>
+    </div>
+  </header>
+  <main id="view"></main>
+  <div class="toast hidden" id="toast"></div>
+  <div class="modal hidden" id="modal"></div>
+  <div class="overlay hidden" id="overlay"></div>
+</div>
+<script src="ui.js"></script>
+</body>
+</html>

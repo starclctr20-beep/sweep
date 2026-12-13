@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>Sweep · 大文件</title>
+<link rel="stylesheet" href="app.css"><style>.hero{display:flex;align-items:flex-end;gap:18px;padding:6px 56px 0}
+.hero .cap{font-size:11px;color:var(--muted)}
+.hero .num{display:flex;align-items:flex-end;gap:7px;margin-top:2px}
+.hero .num b{font-family:ui-serif,"New York",Georgia,"Songti SC",serif;font-size:52px;line-height:.95;font-weight:500;letter-spacing:-.05em}
+.hero .num span{font-size:14px;color:var(--muted);padding-bottom:3px}
+.hero .sub{font-size:9.5px;color:var(--dim);margin-left:6px;padding-bottom:6px}
+.hero .r{margin-left:auto;display:flex;align-items:center;gap:10px;padding-bottom:2px}
+.seg{display:flex;padding:2px;background:rgba(24,28,44,.05);border-radius:8px}
+.seg span{height:24px;padding:0 10px;line-height:24px;font-size:9.5px;color:var(--muted);border-radius:6px}
+.seg span.on{background:#fff;color:var(--ink);box-shadow:0 2px 6px rgba(40,46,90,.10)}
+.body{flex:1;min-height:0;display:flex;flex-direction:column;padding:12px 56px 0}
+.wrap{flex:1;min-height:0;display:flex;flex-direction:column;border-radius:16px;background:rgba(255,255,255,.5);border:1px solid rgba(255,255,255,.76);box-shadow:0 12px 30px rgba(44,52,110,.055);overflow:hidden}
+.tbar{height:42px;flex:0 0 42px;display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid var(--line)}
+.tbar b{font-size:10.5px;font-weight:560}
+.tbar .m{font-size:9px;color:var(--dim)}
+.tbar .r{margin-left:auto;display:flex;gap:2px;padding:2px;border-radius:7px;background:rgba(24,28,44,.045)}
+.tbar .r a{height:22px;padding:0 9px;border-radius:6px;display:flex;align-items:center;font-size:9px;color:var(--muted);text-decoration:none}
+.tbar .r a.on{background:#fff;color:var(--ink);box-shadow:0 2px 6px rgba(40,46,90,.10)}
+.g{display:flex;flex-direction:column}
+.gh{height:40px;flex:0 0 40px;display:flex;align-items:center;gap:10px;padding:0 16px;border-top:1px solid var(--line);background:rgba(255,255,255,.35)}
+.g:first-child .gh{border-top:0}
+.gh .cv{width:12px;color:var(--dim);font-size:10px;text-align:center}
+.gicon{width:22px;height:22px;flex:0 0 22px;border-radius:6px;background:rgba(79,70,229,.08);display:grid;place-items:center}
+.gicon svg{width:12px;height:12px}
+.gh .gp{font-size:10px;font-weight:560;font-family:ui-monospace,"SF Mono",Menlo;width:150px}
+.gh .bar{flex:1;height:5px;border-radius:3px;background:rgba(24,28,44,.055);overflow:hidden}
+.gh .bar i{display:block;height:5px;border-radius:3px;background:rgba(79,70,229,.55)}
+.gh .gm{font-size:8.5px;color:var(--dim);width:126px;text-align:right}
+.fr{height:31px;flex:0 0 31px;display:flex;align-items:center;gap:10px;padding:0 16px 0 48px;border-top:1px solid rgba(24,28,44,.045)}
+.fr .ti{width:20px;height:20px;flex:0 0 20px;border-radius:6px;display:grid;place-items:center}
+.fr .ti svg{width:11px;height:11px}
+.fr .fn{flex:1;min-width:0;font-size:9.5px;font-weight:520;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fr .ft{width:62px;font-size:8.5px;color:var(--muted)}
+.fr .fd{width:74px;font-size:8.5px;color:var(--dim)}
+.fr .fs{width:56px;text-align:right;font-size:9.5px;font-weight:560;font-variant-numeric:tabular-nums}
+.fr.sel{background:rgba(79,70,229,.055)}
+.fr .ck{width:13px;height:13px;flex:0 0 13px;border-radius:4px;border:1.4px solid rgba(24,28,44,.20);display:grid;place-items:center}
+.fr .ck.on{background:#4f46e5;border-color:#4f46e5}
+.fr .ck.on::after{content:"";width:6px;height:3px;border-left:1.5px solid #fff;border-bottom:1.5px solid #fff;transform:rotate(-45deg) translateY(-1px)}
+.tip{margin:10px 16px 0;padding:10px 12px;border-radius:9px;background:rgba(79,70,229,.045);border:1px solid rgba(79,70,229,.08);font-size:9px;line-height:1.85;color:var(--muted)}
+.tip b{font-weight:560;color:var(--ink)}
+.tip .mono{font-family:ui-monospace,"SF Mono",Menlo;font-size:8.5px}
+.abar{margin-top:auto;height:42px;flex:0 0 42px;display:flex;align-items:center;gap:10px;padding:0 16px;border-top:1px solid var(--line);background:rgba(255,255,255,.4)}
+.abar .s{font-size:9px;color:var(--muted)} .abar .s b{color:var(--ink);font-weight:560}
+.abar .acts{margin-left:auto;display:flex;gap:6px}
+.abtn{height:26px;padding:0 12px;border-radius:7px;font-size:9px;display:inline-flex;align-items:center;white-space:nowrap;background:rgba(24,28,44,.05);color:var(--muted)}
+.abtn.pri{background:#1b1c22;color:#fbfaf6}
+.abtn.gh{background:transparent;border:1px solid rgba(24,28,44,.12)}</style></head>
+<body><div class="win">
+<div class="top">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <nav class="nav">
+      <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 13h6V4H4v9Zm0 7h6v-4H4v4Zm10 0h6v-9h-6v9Zm0-16v4h6V4h-6Z"/></svg>概览</a>
+      <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1m0-12.8-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>智能清理</a>
+      <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16l-1.5 12.5a2 2 0 0 1-2 1.5h-9a2 2 0 0 1-2-1.5L4 7Zm4 0V5a4 4 0 0 1 8 0v2"/></svg>卸载应用</a>
+      <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7h18v13H3zM8 7V4h8v3"/></svg>空间分析</a>
+      <a class="on" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h4"/></svg>大文件</a>
+      <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>设置</a>
+    </nav>
+    <div class="tools">
+      <div class="icobtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-3.5-3.5"/></svg></div>
+    </div>
+  </div>
+
+  
+<div class="head">
+    <div>
+      <div class="kicker">LARGE FILES · 大文件</div>
+    </div>
+    <div class="meta">128,402 个文件 · 只读大小与元数据 · 不上传</div>
+  </div>
+
+  <div class="hero">
+    <div>
+      <div class="cap">≥ 1 GB 的文件</div>
+      <div class="num"><b>46.8</b><span>GB · 12 个文件</span></div>
+      <div class="sub">占已用 14.7% · 最大 Docker.raw 14.2 GB · 12 个均 ≥ 1 GB</div>
+    </div>
+    <div class="r">
+      <div class="seg"><span class="on">≥ 1 GB</span><span>≥ 500 MB</span><span>≥ 100 MB</span></div>
+    </div>
+  </div>
+
+  <div class="body">
+    <div class="wrap">
+      <div class="tbar"><b>按目录分组</b><span class="m">4 个目录 · 12 个文件 · 46.8 GB</span>
+        <div class="r"><a class="on" href="#">目录</a><a href="#">类型</a><a href="#">月份</a></div>
+      </div>
+    <div class="g">
+      <div class="gh"><span class="cv">⌄</span><div class="gicon"><svg viewBox="0 0 24 24" fill="none" stroke="#4f46e5" stroke-width="1.8"><path d="M3 7h6l2 2h10v10H3z"/></svg></div><div class="gp">~/Library</div><div class="bar"><i style="width:100%"></i></div><div class="gm">6 个文件 · 28.2 GB · 60%</div></div>
+      <div class="fr sel"><div class="ck on"></div><div class="ti" style="background:rgba(99,102,241,.10)"><svg viewBox="0 0 24 24" fill="none" stroke="#6366f1" stroke-width="1.7"><path d="M6 5c0-1.1 2.7-2 6-2s6 .9 6 2-2.7 2-6 2-6-.9-6-2Z"/><path d="M6 5v6c0 1.1 2.7 2 6 2s6-.9 6-2V5"/><path d="M6 11v6c0 1.1 2.7 2 6 2s6-.9 6-2v-6"/></svg></div><div class="fn">Docker.raw</div><div class="ft">磁盘映像</div><div class="fd">2026-11-28</div><div class="fs">14.2 GB</div></div>
+      <div class="fr"><div class="ck"></div><div class="ti" style="background:rgba(139,92,246,.10)"><svg viewBox="0 0 24 24" fill="none" stroke="#8b5cf6" stroke-width="1.7"><rect x="3" y="8" width="18" height="9" rx="4.5"/><path d="M8 11v3M6.5 12.5h3M15.5 12h.01M17.5 14h.01"/></svg></div><div class="fn">Steam 游戏缓存</div><div class="ft">游戏资源</div><div class="fd">2026-10-12</div><div class="fs">8.6 GB</div></div>
+      <div class="fr"><div class="ck"></div><div class="ti" style="background:rgba(14,165,233,.09)"><svg viewBox="0 0 24 24" fill="none" stroke="#0ea5e9" stroke-width="1.7"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="m9 9-3 3 3 3M15 9l3 3-3 3"/></svg></div><div class="fn">iOS 16.4 运行时</div><div class="ft">开发工具</div><div class="fd">2026-05-30</div><div class="fs">2.4 GB</div></div>
+      <div class="fr"><div class="ck"></div><div class="ti" style="background:rgba(181,138,44,.10)"><svg viewBox="0 0 24 24" fill="none" stroke="#b58a2c" stroke-width="1.7"><path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg></div><div class="fn">Logic 采样库</div><div class="ft">音频</div><div class="fd">2025-12-09</div><div class="fs">1.0 GB</div></div>
+      <div class="fr"><div class="ck"></div><div class="ti" style="background:rgba(14,116,144,.09)"><svg viewBox="0 0 24 24" fill="none" stroke="#0e7490" stroke-width="1.7"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></svg></div><div class="fn">旧邮件附件.mbox</div><div class="ft">邮件</div><div class="fd">2025-11-22</div><div class="fs">1.0 GB</div></div>
+      <div class="fr"><div class="ck"></div><div class="ti" style="background:rgba(124,131,153,.12)"><svg viewBox="0 0 24 24" fill="none" stroke="#7c8399" stroke-width="1.7"><path d="M6 3h9l3 3v15H6z"/><path d="M15 3v3h3M9 11h6M9 14h6M9 17h4"/></svg></div><div class="fn">崩溃日志归档.tar</div><div class="ft">日志</div><div class="fd">2025-10-04</div><div class="fs">1.0 GB</div></div>
+    </div>
+    <div class="g">
+      <div class="gh"><span class="cv">⌄</span><div class="gicon"><svg viewBox="0 0 24 24" fill="none" stroke="#4f46e5" stroke-width="1.8"><path d="M3 7h6l2 2h10v10H3z"/></svg></div><div class="gp">~/Downloads</div><div class="bar"><i style="width:34%"></i></div><div class="gm">3 个文件 · 9.5 GB · 20%</div></div>
+      <div class="fr"><div class="ck"></div><div class="ti" style="background:rgba(217,163,64,.12)"><svg viewBox="0 0 24 24" fill="none" stroke="#d9a340" stroke-width="1.7"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/></svg></div><div class="fn">Xcode_14.3.xip</div><div class="ft">安装包</div><div class="fd">2026-08-02</div><div class="fs">6.8 GB</div></div>
+      <div class="fr"><div class="ck"></div><div class="ti" style="background:rgba(217,163,64,.12)"><svg viewBox="0 0 24 24" fill="none" stroke="#d9a340" stroke-width="1.7"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="M4 7.5 12 12l8-4.5M12 12v9"/></svg></div><div class="fn">Photoshop_2024.dmg</div><div class="ft">安装包</div><div class="fd">2026-04-18</div><div class="fs">1.6 GB</div></div>
+      <div class="fr"><div class="ck"></div><div class="ti" style="background:rgba(217,119,6,.10)"><svg viewBox="0 0 24 24" fill="none" stroke="#d97706" stroke-width="1.7"><path d="M6 3h9l3 3v15H6z"/><path d="M15 3v3h3"/><path d="M9 9h3v2H9zM9 12h3v2H9z"/></svg></div><div class="fn">设计素材包.zip</div><div class="ft">归档</div><div class="fd">2026-03-11</div><div class="fs">1.1 GB</div></div>
+    </div>
+    <div class="g">
+      <div class="gh"><span class="cv">›</span><div class="gicon"><svg viewBox="0 0 24 24" fill="none" stroke="#4f46e5" stroke-width="1.8"><path d="M3 7h6l2 2h10v10H3z"/></svg></div><div class="gp">~/Movies</div><div class="bar"><i style="width:20%"></i></div><div class="gm">2 个文件 · 5.5 GB · 12%</div></div>
+    </div>
+    <div class="g">
+      <div class="gh"><span class="cv">›</span><div class="gicon"><svg viewBox="0 0 24 24" fill="none" stroke="#4f46e5" stroke-width="1.8"><path d="M3 7h6l2 2h10v10H3z"/></svg></div><div class="gp">~/VirtualMachines</div><div class="bar"><i style="width:13%"></i></div><div class="gm">1 个文件 · 3.6 GB · 8%</div></div>
+    </div>
+      <div class="tip"><b>~/Library 占 60.3%</b>（28.2 GB），其中 <span class="mono">Docker.raw</span> 一项就 14.2 GB；<b>~/Downloads 9.5 GB</b> 主要是旧安装包与素材包，通常可以优先处理。</div>
+      <div class="abar"><span class="s">已选 <b>1 个</b> · <b>14.2 GB</b>　展开目录逐项确认，删除前会再次校验</span>
+        <div class="acts"><span class="abtn gh">在 Finder 中显示</span><span class="abtn">排除</span><span class="abtn pri">移到废纸篓</span></div>
+      </div>
+    </div>
+  </div>
+
+<div class="foot"><span class="dot"></span><span>本地运行 · 零遥测 · 只读大小与元数据</span>
+    <div class="r"><span>规则库 2026.12.13</span><span>快照 09:14</span></div>
+  </div>
+</div>
+</div></body></html>

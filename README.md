@@ -1,17 +1,27 @@
 # Sweep · macOS 清理 / 卸载：开源调研与设计方案
 
-> 2026-12-13 · Apache-2.0 · 设计交付包（静态、可构建） · 非可安装 App
+> 2026-12-13 · Apache-2.0 · 设计交付包 + 可安装的原生 macOS App v1.0
 
-这是 Sweep 的**设计与文档交付仓库**：七个屏幕 + 两个状态页的 HTML 原型、产品海报、开源调研、开发设计方案，以及一个零依赖的构建脚本（headless Chrome 渲染 → GitHub Pages）。应用实现路线见 [02-开发设计方案.md](02-开发设计方案.md)。
+这是 Sweep 的**设计与实现仓库**：七个屏幕 + 两个状态页的 HTML 原型、产品海报、开源调研、开发设计方案，以及一个真实可用的原生 macOS App（Swift + WKWebView，真实扫描 / 清理 / 卸载 / 空间分析，删除进系统废纸篓、30 天内可撤销）。
 
 ![封面](shots/00-cover.png)
+
+## 原生版 v1.0（可安装）
+
+[Releases](https://github.com/starclctr20-beep/sweep/releases) 里提供 `Sweep-1.0.0.dmg`：Universal（Apple Silicon + Intel）、macOS 13+、ad-hoc 签名。首次打开请右键 App →「打开」，或到「系统设置 → 隐私与安全性」允许。
+
+- 七个界面全部接真实引擎：概览、智能清理、卸载应用、残留扫描、空间分析、大文件、设置；另有扫描进行中 / 清理完成两个状态。
+- 删除一律走系统废纸篓，30 天内可从「应用内历史」撤销；只读文件大小与元数据，不读内容、不上传、无遥测。
+- 邮件缓存与部分日志需要「完全磁盘访问权限」（界面顶部会提示并可直接跳转授权）。
+- 本地构建：`cd native && ./build.sh --dmg`（需 Xcode Command Line Tools）。CI 会在 tag 上自动构建并附加到 Release。
 
 ## 目录
 
 | 文件 | 内容 |
 |---|---|
 | [01-开源方案调研.md](01-开源方案调研.md) | 有多少个、18 个精选项目、8 个可直接借鉴、许可证矩阵 |
-| [02-开发设计方案.md](02-开发设计方案.md) | 定位、v1 范围、架构、规则引擎、10 级匹配、安全与撤销、6 周计划、合规、视觉规范 |
+| [02-开发设计方案.md](02-开发设计方案.md) | 定位、v1 范围、架构、规则引擎、10 级匹配、安全与撤销、原生实现、6 周计划、合规、视觉规范 |
+| [native/](native/) | 原生 App 源码（Swift + WKWebView，`./build.sh --dmg` 可构建） |
 | [design/styles/e-combo.html](design/styles/e-combo.html) | 概览（方案 E 定稿） |
 | [design/styles/e-clean.html](design/styles/e-clean.html) | 智能清理 |
 | [design/styles/e-uninstall.html](design/styles/e-uninstall.html) | 卸载应用 |
