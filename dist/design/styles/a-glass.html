@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Sweep · 方案 A 液态玻璃</title>
+<style>
+:root{--ink:#151827;--muted:#5c6274;--dim:#8b91a3;--line:rgba(22,26,44,.08);--accent:#4f46e5}
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:1440px;height:900px;overflow:hidden;color:var(--ink);
+ font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Helvetica Neue",sans-serif;
+ -webkit-font-smoothing:antialiased;
+ display:flex;align-items:center;justify-content:center;
+ background:
+  radial-gradient(720px 560px at 8% 4%,#c9d4ff 0%,transparent 62%),
+  radial-gradient(680px 520px at 94% 6%,#ffd9ee 0%,transparent 58%),
+  radial-gradient(900px 700px at 78% 104%,#cdefff 0%,transparent 62%),
+  radial-gradient(600px 500px at 30% 92%,#e6dcff 0%,transparent 60%),
+  linear-gradient(135deg,#eef1ff 0%,#f7ecff 48%,#eaf6ff 100%)}
+.win{position:relative;width:1360px;height:820px;border-radius:28px;display:flex;flex-direction:column;
+ background:rgba(255,255,255,.38);backdrop-filter:blur(46px) saturate(150%);
+ box-shadow:0 44px 110px rgba(38,44,96,.30),0 1px 0 rgba(255,255,255,.9) inset,0 0 0 1px rgba(255,255,255,.6);
+ overflow:hidden}
+/* top bar */
+.top{height:62px;flex:0 0 62px;display:flex;align-items:center;padding:0 26px;position:relative;z-index:3}
+.lights{display:flex;gap:8px}
+.lights i{width:12px;height:12px;border-radius:50%;display:block;box-shadow:0 1px 1px rgba(0,0,0,.12) inset}
+.lights i:nth-child(1){background:#ff5f57}.lights i:nth-child(2){background:#febc2e}.lights i:nth-child(3){background:#28c840}
+.nav{position:absolute;left:50%;transform:translateX(-50%);display:flex;gap:2px;padding:4px;border-radius:16px;
+ background:rgba(255,255,255,.34);backdrop-filter:blur(24px);border:1px solid rgba(255,255,255,.55);
+ box-shadow:0 8px 24px rgba(50,56,120,.10)}
+.nav a{display:flex;align-items:center;gap:7px;height:34px;padding:0 16px;border-radius:12px;font-size:13px;font-weight:500;color:var(--muted);text-decoration:none}
+.nav a svg{width:15px;height:15px;opacity:.8}
+.nav a.on{background:rgba(255,255,255,.92);color:#1c2030;box-shadow:0 2px 8px rgba(40,46,90,.12),0 1px 0 #fff inset}
+.tools{margin-left:auto;display:flex;gap:10px;align-items:center}
+.icobtn{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:rgba(255,255,255,.4);
+ border:1px solid rgba(255,255,255,.6);box-shadow:0 6px 16px rgba(50,60,120,.10)}
+.icobtn svg{width:16px;height:16px;stroke:#3c4256}
+/* header */
+.head{padding:6px 40px 18px;display:flex;align-items:flex-end;gap:14px}
+.head h1{font-size:30px;font-weight:650;letter-spacing:-.02em}
+.head .sub{font-size:12.5px;color:var(--muted);padding-bottom:5px}
+.head .right{margin-left:auto;display:flex;gap:10px;align-items:center;padding-bottom:2px}
+.mini{font-size:12px;color:var(--muted);background:rgba(255,255,255,.45);border:1px solid rgba(255,255,255,.6);
+ padding:7px 12px;border-radius:11px;display:flex;align-items:center;gap:7px}
+.dot{width:6px;height:6px;border-radius:50%;background:#22c55e;box-shadow:0 0 0 3px rgba(34,197,94,.15)}
+/* grid */
+.grid{flex:1;padding:0 40px 30px;display:grid;grid-template-columns:1.6fr .99fr;grid-template-rows:306px minmax(0,1fr);gap:20px;min-height:0}
+.card{position:relative;border-radius:24px;background:rgba(255,255,255,.62);backdrop-filter:blur(26px) saturate(120%);
+ border:1px solid rgba(255,255,255,.75);box-shadow:0 20px 44px rgba(44,52,110,.10),0 1px 0 #fff inset;overflow:hidden}
+.card-h{display:flex;align-items:center;padding:18px 22px 0}
+.card-h h2{font-size:14px;font-weight:600;letter-spacing:.01em}
+.card-h .link{margin-left:auto;font-size:12px;color:var(--accent);text-decoration:none;display:flex;align-items:center;gap:3px}
+/* storage */
+.storage{display:flex;flex-direction:column}
+.stbody{flex:1;display:flex;align-items:center;gap:8px;padding:0 24px 8px}
+.ring{position:relative;width:216px;height:216px;flex:0 0 216px}
+.ring .center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+.ring .num{font-size:27px;font-weight:650;letter-spacing:-.02em}
+.ring .unit{font-size:10.5px;color:var(--dim);letter-spacing:.02em}
+.ring .left{margin-top:6px;font-size:10px;color:#4a4fb8;background:rgba(79,70,229,.10);padding:3px 9px;border-radius:20px}
+.legend{display:grid;grid-template-columns:1fr 1fr;gap:18px 12px;flex:1;padding-left:6px}
+.lg .t{font-size:12.5px;color:#3d4356;display:flex;align-items:center;gap:6px}
+.lg .t i{width:8px;height:8px;border-radius:3px}
+.lg .v{font-size:17px;font-weight:600;margin:5px 0 1px;letter-spacing:-.01em}
+.lg .p{font-size:10.5px;color:var(--dim)}
+.stfoot{margin:0 22px 18px;display:flex;align-items:center;gap:8px;font-size:11.5px;color:#4b5163;
+ background:rgba(255,255,255,.5);border:1px solid rgba(255,255,255,.7);padding:9px 12px;border-radius:12px}
+.stfoot b{color:#1f2437;font-weight:600}
+/* smart card */
+.smart{background:linear-gradient(150deg,#6a5cf5 0%,#4a41e0 48%,#3430c4 100%);border:1px solid rgba(255,255,255,.28);
+ box-shadow:0 24px 50px rgba(64,56,210,.38),0 1px 0 rgba(255,255,255,.4) inset;color:#fff;display:flex;flex-direction:column;padding:20px 22px}
+.smart::after{content:"";position:absolute;left:-40%;top:-60%;width:180%;height:120%;background:radial-gradient(closest-side,rgba(255,255,255,.30),transparent 70%);pointer-events:none}
+.smart .eyebrow{font-size:10px;letter-spacing:.18em;color:rgba(255,255,255,.72);font-weight:600}
+.smart .big{display:flex;align-items:baseline;gap:6px;margin:6px 0 0}
+.smart .big b{font-size:54px;font-weight:640;letter-spacing:-.035em;line-height:1}
+.smart .big span{font-size:16px;font-weight:500;color:rgba(255,255,255,.8)}
+.smart .cap{font-size:11.5px;color:rgba(255,255,255,.75);margin-top:7px}
+.chips{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:14px;position:relative;z-index:2}
+.chip{font-size:10.5px;padding:5px 9px;border-radius:9px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.24);color:rgba(255,255,255,.92)}
+.cta{margin-top:auto;height:46px;border-radius:14px;background:rgba(255,255,255,.95);color:#3b34c9;display:flex;align-items:center;justify-content:center;gap:8px;
+ font-size:13.5px;font-weight:650;text-decoration:none;box-shadow:0 10px 24px rgba(22,18,90,.25),0 1px 0 #fff inset;position:relative;z-index:2}
+/* recommend */
+.rec{display:flex;flex-direction:column}
+.rows{padding:8px 22px 16px;display:flex;flex-direction:column;flex:1}
+.row{display:flex;align-items:center;gap:13px;padding:11px 0;border-top:1px solid var(--line)}
+.row:first-child{border-top:0}
+.tile{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;flex:0 0 38px;background:rgba(255,255,255,.75);border:1px solid rgba(255,255,255,.9)}
+.tile svg{width:18px;height:18px}
+.rn{font-size:13.5px;font-weight:560;letter-spacing:-.005em}
+.rd{font-size:11.5px;color:var(--dim);margin-top:3px}
+.rs{margin-left:auto;text-align:right}
+.rs b{font-size:13px;font-weight:600}
+.act{margin-left:12px;font-size:11.5px;font-weight:560;padding:6px 12px;border-radius:10px;background:rgba(79,70,229,.09);color:#443ad4;border:1px solid rgba(79,70,229,.12)}
+/* status */
+.status{display:flex;flex-direction:column}
+.stats{padding:10px 22px 16px;display:flex;flex-direction:column;flex:1}
+.srow{flex:1;display:flex;align-items:center;gap:9px;font-size:12.5px;border-top:1px solid var(--line);color:#4a5063}
+.srow:first-child{border-top:0}
+.srow svg{width:14px;height:14px;opacity:.5}
+.srow b{margin-left:auto;font-weight:600;color:#1b2030;font-size:13px}
+.ok{color:#0f9d58;font-weight:600;margin-left:auto;font-size:12.5px;display:flex;align-items:center;gap:5px}
+.ok i{width:6px;height:6px;border-radius:50%;background:#22c55e}
+.foot{position:absolute;left:40px;bottom:10px;right:40px;display:flex;font-size:10.5px;color:#7d8396}
+.foot span:last-child{margin-left:auto}
+</style>
+</head>
+<body>
+<div class="win">
+  <div class="top">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <nav class="nav">
+      <a class="on" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 13h6V4H4v9Zm0 7h6v-4H4v4Zm10 0h6v-9h-6v9Zm0-16v4h6V4h-6Z"/></svg>概览</a>
+      <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1m0-12.8-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>智能清理</a>
+      <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16l-1.5 12.5a2 2 0 0 1-2 1.5h-9a2 2 0 0 1-2-1.5L4 7Zm4 0V5a4 4 0 0 1 8 0v2"/></svg>卸载应用</a>
+      <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7h18v13H3zM8 7V4h8v3"/></svg>空间分析</a>
+    </nav>
+    <div class="tools">
+      <div class="icobtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-3.5-3.5"/></svg></div>
+      <div class="icobtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 5v6h-6"/></svg></div>
+    </div>
+  </div>
+
+  <div class="head">
+    <h1>概览</h1>
+    <div class="sub">上次扫描 今天 09:14 · 规则库 2026.12.13 · 128,402 个文件</div>
+    <div class="right"><div class="mini"><span class="dot"></span>引擎就绪</div></div>
+  </div>
+
+  <div class="grid">
+    <section class="card storage">
+      <div class="card-h"><h2>存储空间</h2><a class="link" href="#">空间分析 ›</a></div>
+      <div class="stbody">
+        <div class="ring">
+          <svg width="216" height="216" viewBox="0 0 216 216">
+            <circle cx="108" cy="108" r="78" fill="none" stroke="rgba(30,36,60,.06)" stroke-width="20"/>
+            <g transform="rotate(-90 108 108)" stroke-width="20" fill="none" stroke-linecap="round">
+              <circle cx="108" cy="108" r="78" stroke="#5b5bf0" stroke-dasharray="141 349" stroke-dashoffset="0"/>
+              <circle cx="108" cy="108" r="78" stroke="#22c1a8" stroke-dasharray="65 425" stroke-dashoffset="-150"/>
+              <circle cx="108" cy="108" r="78" stroke="#f2a33c" stroke-dasharray="128 362" stroke-dashoffset="-222"/>
+              <circle cx="108" cy="108" r="78" stroke="#b9bfd2" stroke-dasharray="122 368" stroke-dashoffset="-358"/>
+            </g>
+          </svg>
+          <div class="center">
+            <div class="num">318.6</div><div class="unit">GB / 512 GB 已使用</div>
+            <div class="left">剩余 193.4 GB</div>
+          </div>
+        </div>
+        <div class="legend">
+          <div class="lg"><div class="t"><i style="background:#5b5bf0"></i>应用</div><div class="v">96.2 GB</div><div class="p">30% · 214 个</div></div>
+          <div class="lg"><div class="t"><i style="background:#22c1a8"></i>系统</div><div class="v">48.4 GB</div><div class="p">15%</div></div>
+          <div class="lg"><div class="t"><i style="background:#f2a33c"></i>文档</div><div class="v">88.0 GB</div><div class="p">28%</div></div>
+          <div class="lg"><div class="t"><i style="background:#b9bfd2"></i>其他</div><div class="v">86.0 GB</div><div class="p">27%</div></div>
+        </div>
+      </div>
+      <div class="stfoot"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#5b5bf0" stroke-width="1.8"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8Z"/></svg>其中 <b>12.4 GB</b> 可以安全清理，预计耗时 3 分钟</div>
+    </section>
+
+    <section class="card smart">
+      <div class="eyebrow">SMART CLEAN</div>
+      <div class="big"><b>12.4</b><span>GB</span></div>
+      <div class="cap">可安全释放 · 共 45 个文件</div>
+      <div class="chips"><span class="chip">系统缓存 3.3 GB</span><span class="chip">开发者 3.1 GB</span><span class="chip">旧安装包 1.9 GB</span><span class="chip">废纸篓 1.2 GB</span></div>
+      <a class="cta" href="#">查看清理建议 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a>
+    </section>
+
+    <section class="card rec">
+      <div class="card-h"><h2>为你推荐</h2><a class="link" href="#">查看全部 ›</a></div>
+      <div class="rows">
+        <div class="row"><div class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="#5b5bf0" stroke-width="1.8"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z"/></svg></div>
+          <div><div class="rn">Xcode 编译缓存</div><div class="rd">DerivedData · 可自动重新生成</div></div>
+          <div class="rs"><b>3.12 GB</b></div><span class="act">清理</span></div>
+        <div class="row"><div class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="#f2a33c" stroke-width="1.8"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></svg></div>
+          <div><div class="rn">旧 iPhone 备份</div><div class="rd">2023 年 4 月 · 对应设备已不再使用</div></div>
+          <div class="rs"><b>6.84 GB</b></div><span class="act">查看</span></div>
+        <div class="row"><div class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="#22c1a8" stroke-width="1.8"><path d="M4 7h16l-1.5 12.5a2 2 0 0 1-2 1.5h-9a2 2 0 0 1-2-1.5L4 7Z"/><path d="M8 7V5a4 4 0 0 1 8 0v2"/></svg></div>
+          <div><div class="rn">30 天未使用的应用</div><div class="rd">4 个应用 · 长期未打开但持续占用空间</div></div>
+          <div class="rs"><b>5.62 GB</b></div><span class="act">查看</span></div>
+        <div class="row"><div class="tile"><svg viewBox="0 0 24 24" fill="none" stroke="#8b8ff5" stroke-width="1.8"><path d="M4 7h16M9 7V4h6v3m-9 0 1 14h10l1-14"/></svg></div>
+          <div><div class="rn">废纸篓</div><div class="rd">3 天未清空 · 含 1.24 GB 已删除文件</div></div>
+          <div class="rs"><b>1.24 GB</b></div><span class="act">清空</span></div>
+      </div>
+    </section>
+
+    <section class="card status">
+      <div class="card-h"><h2>系统状态</h2><a class="link" href="#">详情 ›</a></div>
+      <div class="stats">
+        <div class="srow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 15h16M4 9h16"/><circle cx="8" cy="9" r="2"/><circle cx="15" cy="15" r="2"/></svg>内存压力<span class="ok"><i></i>正常</span></div>
+        <div class="srow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3v18M5 10l7-7 7 7"/></svg>可清理空间<b>12.4 GB</b></div>
+        <div class="srow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16l-1.5 12.5a2 2 0 0 1-2 1.5h-9a2 2 0 0 1-2-1.5L4 7Z"/></svg>废纸篓<b>1.24 GB</b></div>
+        <div class="srow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>上次清理<b>3 天前</b></div>
+        <div class="srow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3 3 7l9 4 9-4-9-4ZM3 12l9 4 9-4M3 17l9 4 9-4"/></svg>启动项<b>12 个</b></div>
+      </div>
+    </section>
+  </div>
+
+  <div class="foot"><span>本地运行 · 零遥测 · 所有删除均先移入废纸篓</span><span>扫描耗时 6.4s</span></div>
+</div>
+</body>
+</html>

@@ -1,0 +1,40 @@
+name: native
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: swiftc --version && xcodebuild -version
+
+      - name: Build app and dmg
+        run: |
+          cd native
+          chmod +x build.sh
+          ./build.sh --dmg
+
+      - name: Smoke test
+        run: cd native && ./build/Sweep.app/Contents/MacOS/Sweep --selftest
+
+      - name: Upload dmg
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sweep-dmg
+          path: native/dist/*.dmg
+
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: native/dist/*.dmg

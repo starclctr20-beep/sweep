@@ -1,0 +1,681 @@
+import Foundation
+import AppKit
+
+struct Settings: Codable {
+    var autoScan = true
+    var confirm = true
+    var undoDays = 30
+    var excluded: [String] = []
+    var threshold: Int64 = 1_073_741_824
+}
+
+struct JournalItem: Codable {
+    var original: String
+    var trashed: String?
+    var bytes: Int64
+}
+
+struct JournalEntry: Codable {
+    var id: String
+    var date: Date
+    var kind: String
+    var label: String
+    var items: [JournalItem]
+    var permanent: Bool
+    var undone: Bool
+}
+
+final class CancelToken {
+    private let lock = NSLock()
+    private var flag = false
+    var cancelled: Bool { lock.lock(); defer { lock.unlock() }; return flag }
+    func cancel() { lock.lock(); flag = true; lock.unlock() }
+}
+
+struct AppInfo {
+    var path: String
+    var name: String
+    var bundleID: String
+    var version: String
+    var bytes: Int64
+    var lastUsed: Date?
+}
+
+struct CategorySpec {
+    var id: String
+    var title: String
+    var subtitle: String
+    var risk: String
+    var kind: String
+    var roots: [String]
+    var ext: [String] = []
+    var minAgeDays: Int = 0
+    var permanent: Bool = false
+}
+
+final class Engine {
+    static let shared = Engine()
+
+    let fm = FileManager.default
+    let home = FileManager.default.homeDirectoryForCurrentUser
+    private(set) var settings: Settings
+    private(set) var journal: [JournalEntry]
+
+    private let support: URL
+    private let configURL: URL
+    private let journalURL: URL
+
+    init() {
+        support = home.appendingPathComponent("Library/Application Support/Sweep", isDirectory: true)
+        try? FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+        configURL = support.appendingPathComponent("config.json")
+        journalURL = support.appendingPathComponent("journal.json")
+        if let d = try? Data(contentsOf: configURL),
+           let s = try? JSONDecoder().decode(Settings.self, from: d) {
+            settings = s
+        } else {
+            settings = Settings()
+        }
+        if let d = try? Data(contentsOf: journalURL),
+           let j = try? JSONDecoder().decode([JournalEntry].self, from: d) {
+            journal = j
+        } else {
+            journal = []
+        }
+    }
+
+    // MARK: - persistence
+
+    private func saveConfig() {
+        if let d = try? JSONEncoder().encode(settings) { try? d.write(to: configURL) }
+    }
+
+    private func saveJournal() {
+        let enc = JSONEncoder(); enc.dateEncodingStrategy = .iso8601
+        if let d = try? enc.encode(journal) { try? d.write(to: journalURL) }
+    }
+
+    func updateSettings(_ patch: [String: Any]) -> [String: Any] {
+        if let v = patch["autoScan"] as? Bool { settings.autoScan = v }
+        if let v = patch["confirm"] as? Bool { settings.confirm = v }
+        if let v = patch["undoDays"] as? Int { settings.undoDays = max(1, min(90, v)) }
+        if let v = patch["threshold"] as? Int64 { settings.threshold = v }
+        if let v = patch["threshold"] as? Int { settings.threshold = Int64(v) }
+        if let v = patch["addExcluded"] as? String, !v.isEmpty, !settings.excluded.contains(v) {
+            settings.excluded.append(v)
+        }
+        if let v = patch["removeExcluded"] as? String {
+            settings.excluded.removeAll { $0 == v }
+        }
+        saveConfig()
+        return settingsDict()
+    }
+
+    func settingsDict() -> [String: Any] {
+        return ["autoScan": settings.autoScan, "confirm": settings.confirm,
+                "undoDays": settings.undoDays, "excluded": settings.excluded,
+                "threshold": settings.threshold, "version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"]
+    }
+
+    // MARK: - disk / permission
+
+    func diskDict() -> [String: Any] {
+        let root = URL(fileURLWithPath: "/")
+        var total: Int64 = 0
+        var free: Int64 = 0
+        if let v = try? root.resourceValues(forKeys: [.volumeTotalCapacityKey, .volumeAvailableCapacityForImportantUsageKey]) {
+            total = Int64(v.volumeTotalCapacity ?? 0)
+            free = v.volumeAvailableCapacityForImportantUsage ?? 0
+        }
+        if total == 0, let v = try? root.resourceValues(forKeys: [.volumeTotalCapacityKey, .volumeAvailableCapacityKey]) {
+            total = Int64(v.volumeTotalCapacity ?? 0)
+            free = Int64(v.volumeAvailableCapacity ?? 0)
+        }
+        return ["total": total, "free": free, "used": max(0, total - free)]
+    }
+
+    func hasFullDiskAccess() -> Bool {
+        let mail = home.appendingPathComponent("Library/Mail").path
+        if let items = try? fm.contentsOfDirectory(atPath: mail) { return !items.isEmpty }
+        return !fm.fileExists(atPath: mail)
+    }
+
+    // MARK: - helpers
+
+    func sizeKB(_ path: String) -> Int64 {
+        guard fm.fileExists(atPath: path) else { return 0 }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/du")
+        p.arguments = ["-sk", path]
+        let out = Pipe()
+        p.standardOutput = out
+        p.standardError = Pipe()
+        do { try p.run() } catch { return 0 }
+        p.waitUntilExit()
+        let data = out.fileHandleForReading.readDataToEndOfFile()
+        guard let s = String(data: data, encoding: .utf8),
+              let first = s.split(separator: "\t").first,
+              let kb = Int64(first) else { return 0 }
+        return kb * 1024
+    }
+
+    func countFiles(_ path: String) -> Int {
+        guard fm.fileExists(atPath: path) else { return 0 }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/find")
+        p.arguments = [path, "-type", "f"]
+        let out = Pipe()
+        p.standardOutput = out
+        p.standardError = Pipe()
+        do { try p.run() } catch { return 0 }
+        var count = 0
+        let h = out.fileHandleForReading
+        while true {
+            let d = h.availableData
+            if d.isEmpty { break }
+            for b in d where b == 10 { count += 1 }
+        }
+        p.waitUntilExit()
+        return count
+    }
+
+    func children(_ path: String) -> [URL] {
+        guard let all = try? fm.contentsOfDirectory(at: URL(fileURLWithPath: path),
+                                                   includingPropertiesForKeys: [.isDirectoryKey],
+                                                   options: []) else { return [] }
+        return all.filter { !isExcluded($0.path) }
+    }
+
+    func isExcluded(_ path: String) -> Bool {
+        let p = (path as NSString).standardizingPath
+        for ex in settings.excluded {
+            let e = (ex as NSString).standardizingPath
+            if p == e || p.hasPrefix(e + "/") { return true }
+        }
+        return false
+    }
+
+    private func allowedTarget(_ path: String) -> Bool {
+        let p = (path as NSString).standardizingPath
+        let h = home.path
+        if p == h || p == "/" || p.count < 3 { return false }
+        let ok = [h + "/", "/Applications/"]
+        return ok.contains { p.hasPrefix($0) }
+    }
+
+    private func normalize(_ s: String) -> String {
+        return s.lowercased().replacingOccurrences(of: " ", with: "")
+            .replacingOccurrences(of: ".app", with: "")
+            .replacingOccurrences(of: "-", with: "")
+    }
+
+    // MARK: - categories
+
+    func specs() -> [CategorySpec] {
+        let lib = home.appendingPathComponent("Library").path
+        let caches = lib + "/Caches"
+        var list: [CategorySpec] = []
+        list.append(CategorySpec(id: "cache", title: "系统缓存", subtitle: "~/Library/Caches · 可重建的应用与系统缓存",
+                                 risk: "safe", kind: "children", roots: [caches]))
+        var dev: [String] = [lib + "/Developer/Xcode/DerivedData",
+                             lib + "/Developer/CoreSimulator/Caches",
+                             lib + "/Caches/Homebrew",
+                             home.path + "/.npm/_cacache"]
+        if let d = try? fm.contentsOfDirectory(atPath: lib + "/Developer/Xcode") {
+            for n in d where n.hasPrefix("Archives") { dev.append(lib + "/Developer/Xcode/" + n) }
+        }
+        list.append(CategorySpec(id: "dev", title: "开发者缓存", subtitle: "DerivedData · npm · Homebrew",
+                                 risk: "safe", kind: "children", roots: dev))
+        list.append(CategorySpec(id: "installer", title: "旧安装包", subtitle: "~/Downloads 中 90 天前的 .dmg / .pkg",
+                                 risk: "safe", kind: "files", roots: [home.path + "/Downloads"],
+                                 ext: ["dmg", "pkg", "iso"], minAgeDays: 90))
+        list.append(CategorySpec(id: "trash", title: "废纸篓", subtitle: "所有卷 · 清空后不可恢复",
+                                 risk: "caution", kind: "children", roots: [home.path + "/.Trash"], permanent: true))
+        list.append(CategorySpec(id: "browser", title: "浏览器缓存", subtitle: "Safari / Chrome · 不影响登录状态",
+                                 risk: "safe", kind: "children", roots: [caches + "/com.apple.Safari",
+                                                                        caches + "/Google/Chrome",
+                                                                        caches + "/com.microsoft.edgemac",
+                                                                        caches + "/Firefox"]))
+        list.append(CategorySpec(id: "logs", title: "日志与报告", subtitle: "~/Library/Logs · 保留最近 7 天",
+                                 risk: "safe", kind: "logs", roots: [lib + "/Logs"], minAgeDays: 7))
+        list.append(CategorySpec(id: "mail", title: "邮件附件", subtitle: "Mail Downloads · 可重新下载",
+                                 risk: "safe", kind: "attachments", roots: [lib + "/Mail"]))
+        list.append(CategorySpec(id: "sim", title: "模拟器缓存", subtitle: "不可用的 iOS 运行时与设备缓存",
+                                 risk: "safe", kind: "children", roots: [lib + "/Developer/CoreSimulator/Caches"]))
+        return list
+    }
+
+    private func attachmentsDirs(under root: String) -> [URL] {
+        var dirs: [URL] = []
+        let keys: [URLResourceKey] = [.isDirectoryKey]
+        guard let e = fm.enumerator(at: URL(fileURLWithPath: root), includingPropertiesForKeys: keys,
+                                    options: [.skipsHiddenFiles], errorHandler: { _, _ in true }) else { return dirs }
+        var n = 0
+        for case let u as URL in e {
+            n += 1
+            if n > 200_000 { break }
+            if u.lastPathComponent == "Attachments", (try? u.resourceValues(forKeys: Set(keys)))?.isDirectory == true {
+                dirs.append(u)
+            }
+        }
+        return dirs
+    }
+
+    private func fileTargets(_ spec: CategorySpec) -> [URL] {
+        var out: [URL] = []
+        let cutoff = Date().addingTimeInterval(-Double(spec.minAgeDays) * 86_400)
+        for root in spec.roots {
+            guard let all = try? fm.contentsOfDirectory(at: URL(fileURLWithPath: root),
+                                                       includingPropertiesForKeys: [.isRegularFileKey, .contentModificationDateKey, .fileSizeKey],
+                                                       options: [.skipsHiddenFiles]) else { continue }
+            for u in all {
+                if isExcluded(u.path) { continue }
+                guard spec.ext.contains(u.pathExtension.lowercased()) else { continue }
+                let v = try? u.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+                if let m = v?.contentModificationDate, m > cutoff { continue }
+                out.append(u)
+            }
+        }
+        return out
+    }
+
+    private func logTargets(_ spec: CategorySpec) -> [URL] {
+        var out: [URL] = []
+        let cutoff = Date().addingTimeInterval(-Double(spec.minAgeDays) * 86_400)
+        for root in spec.roots {
+            guard let e = fm.enumerator(at: URL(fileURLWithPath: root),
+                                        includingPropertiesForKeys: [.isRegularFileKey, .contentModificationDateKey],
+                                        options: [.skipsHiddenFiles], errorHandler: { _, _ in true }) else { continue }
+            for case let u as URL in e {
+                if isExcluded(u.path) { continue }
+                guard let v = try? u.resourceValues(forKeys: [.isRegularFileKey, .contentModificationDateKey]),
+                      v.isRegularFile == true else { continue }
+                if let m = v.contentModificationDate, m < cutoff { out.append(u) }
+                if out.count > 5000 { return out }
+            }
+        }
+        return out
+    }
+
+    private func mailTargets(_ spec: CategorySpec) -> [URL] {
+        var out: [URL] = []
+        for root in spec.roots {
+            for dir in attachmentsDirs(under: root) {
+                if isExcluded(dir.path) { continue }
+                if let items = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) {
+                    out.append(contentsOf: items)
+                }
+                if out.count > 5000 { return out }
+            }
+        }
+        return out
+    }
+
+    private func targets(for spec: CategorySpec) -> [URL] {
+        switch spec.kind {
+        case "files": return fileTargets(spec)
+        case "logs": return logTargets(spec)
+        case "attachments": return mailTargets(spec)
+        default:
+            var out: [URL] = []
+            for root in spec.roots { out.append(contentsOf: children(root)) }
+            return out
+        }
+    }
+
+    private func measure(_ spec: CategorySpec, cancel: CancelToken, progress: (String, Int64) -> Void) -> (Int64, Int) {
+        var bytes: Int64 = 0
+        var files = 0
+        for root in spec.roots {
+            if cancel.cancelled { break }
+            progress(root, bytes)
+            guard fm.fileExists(atPath: root) else { continue }
+            switch spec.kind {
+            case "files":
+                for u in fileTargets(spec) {
+                    bytes += (try? u.resourceValues(forKeys: [.fileSizeKey]))?.fileSize.map(Int64.init) ?? 0
+                    files += 1
+                }
+            case "logs":
+                let t = logTargets(spec)
+                for u in t { bytes += (try? u.resourceValues(forKeys: [.fileSizeKey]))?.fileSize.map(Int64.init) ?? 0 }
+                files = t.count
+            case "attachments":
+                let t = mailTargets(spec)
+                for u in t { bytes += (try? u.resourceValues(forKeys: [.fileSizeKey]))?.fileSize.map(Int64.init) ?? 0 }
+                files = t.count
+            default:
+                bytes += sizeKB(root)
+                files += countFiles(root)
+            }
+        }
+        return (bytes, files)
+    }
+
+    // MARK: - scan
+
+    func scan(cancel: CancelToken, progress: ([String: Any]) -> Void) -> [String: Any] {
+        let started = Date()
+        var cats: [[String: Any]] = []
+        var total: Int64 = 0
+        var safe: Int64 = 0
+        var caution: Int64 = 0
+        var files = 0
+        let list = specs()
+        for (i, spec) in list.enumerated() {
+            if cancel.cancelled { break }
+            let (bytes, n) = measure(spec, cancel: cancel) { path, bytes in
+                progress(["phase": spec.title, "path": path, "bytes": bytes, "index": i, "count": list.count])
+            }
+            if bytes == 0 && n == 0 { continue }
+            total += bytes
+            if spec.risk == "safe" { safe += bytes } else { caution += bytes }
+            files += n
+            cats.append(["id": spec.id, "title": spec.title, "subtitle": spec.subtitle,
+                         "risk": spec.risk, "bytes": bytes, "files": n,
+                         "permanent": spec.permanent])
+        }
+        cats.sort { ($0["bytes"] as? Int64 ?? 0) > ($1["bytes"] as? Int64 ?? 0) }
+        return ["categories": cats, "totalBytes": total, "safeBytes": safe, "cautionBytes": caution,
+                "files": files, "elapsed": Date().timeIntervalSince(started),
+                "permission": hasFullDiskAccess(), "disk": diskDict()]
+    }
+
+    // MARK: - clean
+
+    func clean(ids: [String], progress: ([String: Any]) -> Void) -> [String: Any] {
+        let selected = specs().filter { ids.contains($0.id) }
+        var items: [JournalItem] = []
+        var freed: Int64 = 0
+        var permanent = false
+        var errors: [String] = []
+        for spec in selected {
+            if spec.permanent { permanent = true }
+            let list = targets(for: spec)
+            for (i, u) in list.enumerated() {
+                let p = u.path
+                guard allowedTarget(p) else { errors.append(p); continue }
+                let b = sizeKB(p)
+                progress(["phase": spec.title, "path": p, "index": i, "count": list.count])
+                do {
+                    if spec.permanent {
+                        try fm.removeItem(at: u)
+                        items.append(JournalItem(original: p, trashed: nil, bytes: b))
+                    } else {
+                        var r: NSURL?
+                        try fm.trashItem(at: u, resultingItemURL: &r)
+                        items.append(JournalItem(original: p, trashed: r?.path, bytes: b))
+                    }
+                    freed += b
+                } catch {
+                    errors.append(p)
+                }
+            }
+        }
+        let entry = JournalEntry(id: UUID().uuidString, date: Date(), kind: "clean",
+                                 label: selected.map { $0.title }.joined(separator: " · "),
+                                 items: items, permanent: permanent, undone: false)
+        journal.insert(entry, at: 0)
+        saveJournal()
+        return ["freed": freed, "count": items.count, "journalId": entry.id,
+                "permanent": permanent, "errors": errors]
+    }
+
+    func trashPaths(_ paths: [String]) -> [String: Any] {
+        var items: [JournalItem] = []
+        var freed: Int64 = 0
+        var errors: [String] = []
+        for p in paths {
+            guard allowedTarget(p) else { errors.append(p); continue }
+            guard !isExcluded(p), fm.fileExists(atPath: p) else { errors.append(p); continue }
+            let b = sizeKB(p)
+            do {
+                var r: NSURL?
+                try fm.trashItem(at: URL(fileURLWithPath: p), resultingItemURL: &r)
+                items.append(JournalItem(original: p, trashed: r?.path, bytes: b))
+                freed += b
+            } catch { errors.append(p) }
+        }
+        if !items.isEmpty {
+            let entry = JournalEntry(id: UUID().uuidString, date: Date(), kind: "trash",
+                                     label: "手动移入废纸篓", items: items, permanent: false, undone: false)
+            journal.insert(entry, at: 0)
+            saveJournal()
+            return ["freed": freed, "count": items.count, "journalId": entry.id, "permanent": false, "errors": errors]
+        }
+        return ["freed": freed, "count": 0, "permanent": false, "errors": errors]
+    }
+
+    func undo(journalId: String) -> [String: Any] {
+        guard let idx = journal.firstIndex(where: { $0.id == journalId }) else {
+            return ["error": "找不到这次记录"]
+        }
+        if journal[idx].permanent { return ["error": "包含永久删除的项目，无法撤销"] }
+        var restored = 0
+        for item in journal[idx].items {
+            guard let t = item.trashed else { continue }
+            if fm.fileExists(atPath: t) && !fm.fileExists(atPath: item.original) {
+                let parent = (item.original as NSString).deletingLastPathComponent
+                try? fm.createDirectory(atPath: parent, withIntermediateDirectories: true)
+                if (try? fm.moveItem(atPath: t, toPath: item.original)) != nil { restored += 1 }
+            }
+        }
+        journal[idx].undone = true
+        saveJournal()
+        return ["restored": restored, "count": journal[idx].items.count]
+    }
+
+    func history() -> [[String: Any]] {
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HH:mm"
+        return journal.prefix(30).map { e in
+            ["id": e.id, "date": f.string(from: e.date), "kind": e.kind, "label": e.label,
+             "count": e.items.count, "permanent": e.permanent,
+             "bytes": e.items.reduce(0) { $0 + $1.bytes }, "undone": e.undone]
+        }
+    }
+
+    // MARK: - apps
+
+    func appList(cancel: CancelToken, progress: ([String: Any]) -> Void) -> [[String: Any]] {
+        var out: [[String: Any]] = []
+        var seen = Set<String>()
+        for dir in ["/Applications", home.appendingPathComponent("Applications").path] {
+            guard let items = try? fm.contentsOfDirectory(at: URL(fileURLWithPath: dir),
+                                                         includingPropertiesForKeys: [.isDirectoryKey],
+                                                         options: [.skipsHiddenFiles]) else { continue }
+            let apps = items.filter { $0.pathExtension.lowercased() == "app" }
+            for (i, u) in apps.enumerated() {
+                if cancel.cancelled { break }
+                if seen.contains(u.path) { continue }
+                seen.insert(u.path)
+                guard let b = Bundle(url: u), let bid = b.bundleIdentifier else { continue }
+                if bid == "com.sweep.app" { continue }
+                progress(["phase": "读取应用", "path": u.lastPathComponent, "index": i, "count": apps.count])
+                let name = (b.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
+                    ?? (b.object(forInfoDictionaryKey: "CFBundleName") as? String)
+                    ?? u.deletingPathExtension().lastPathComponent
+                let ver = (b.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? ""
+                let bytes = sizeKB(u.path)
+                let used = (try? u.resourceValues(forKeys: [.contentAccessDateKey]))?.contentAccessDate
+                out.append(["path": u.path, "name": name, "bundleId": bid, "version": ver,
+                            "bytes": bytes, "lastUsed": used.map { Int($0.timeIntervalSince1970) } ?? 0])
+            }
+        }
+        out.sort { ($0["bytes"] as? Int64 ?? 0) > ($1["bytes"] as? Int64 ?? 0) }
+        return out
+    }
+
+    func leftoverCandidates(for app: [String: Any]) -> [[String: Any]] {
+        let bid = (app["bundleId"] as? String ?? "").lowercased()
+        let nameKey = normalize(app["name"] as? String ?? "")
+        guard !bid.isEmpty else { return [] }
+        let lib = home.appendingPathComponent("Library").path
+        let roots = ["Application Support", "Caches", "Containers", "Group Containers", "Preferences",
+                     "LaunchAgents", "Logs", "Saved Application State", "HTTPStorages", "WebKit", "Cookies"]
+        var out: [[String: Any]] = []
+        for root in roots {
+            let path = lib + "/" + root
+            guard let items = try? fm.contentsOfDirectory(atPath: path) else { continue }
+            for n in items {
+                let lower = n.lowercased()
+                let hit = lower.contains(bid) || (!nameKey.isEmpty && nameKey.count > 3 && normalize(n).contains(nameKey))
+                if !hit || isExcluded(path + "/" + n) { continue }
+                let b = sizeKB(path + "/" + n)
+                if b <= 0 { continue }
+                out.append(["label": root, "path": path + "/" + n, "bytes": b, "kind": root])
+            }
+        }
+        return out.sorted { ($0["bytes"] as? Int64 ?? 0) > ($1["bytes"] as? Int64 ?? 0) }
+    }
+
+    func uninstall(app: [String: Any], leftovers: [String]) -> [String: Any] {
+        var items: [JournalItem] = []
+        var freed: Int64 = 0
+        var errors: [String] = []
+        var paths = leftovers
+        if let p = app["path"] as? String { paths.insert(p, at: 0) }
+        for p in paths {
+            guard allowedTarget(p) else { errors.append(p); continue }
+            guard fm.fileExists(atPath: p) else { continue }
+            let b = sizeKB(p)
+            do {
+                var r: NSURL?
+                try fm.trashItem(at: URL(fileURLWithPath: p), resultingItemURL: &r)
+                items.append(JournalItem(original: p, trashed: r?.path, bytes: b))
+                freed += b
+            } catch { errors.append(p) }
+        }
+        let entry = JournalEntry(id: UUID().uuidString, date: Date(), kind: "uninstall",
+                                 label: app["name"] as? String ?? "应用",
+                                 items: items, permanent: false, undone: false)
+        journal.insert(entry, at: 0)
+        saveJournal()
+        return ["freed": freed, "count": items.count, "journalId": entry.id, "errors": errors]
+    }
+
+    func installedBundleIDs() -> Set<String> {
+        var ids = Set<String>()
+        for dir in ["/Applications", home.appendingPathComponent("Applications").path] {
+            guard let items = try? fm.contentsOfDirectory(at: URL(fileURLWithPath: dir), includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else { continue }
+            for u in items where u.pathExtension.lowercased() == "app" {
+                if let b = Bundle(url: u), let bid = b.bundleIdentifier { ids.insert(bid.lowercased()) }
+            }
+        }
+        return ids
+    }
+
+    func leftoverScan(cancel: CancelToken, progress: ([String: Any]) -> Void) -> [[String: Any]] {
+        let ids = installedBundleIDs()
+        let lib = home.appendingPathComponent("Library").path
+        let roots = ["Containers", "Application Support", "Caches", "Group Containers", "Preferences", "HTTPStorages"]
+        var groups: [String: [[String: Any]]] = [:]
+        let cutoff = Date().addingTimeInterval(-7 * 86_400)
+        for root in roots {
+            let dir = lib + "/" + root
+            guard let items = try? fm.contentsOfDirectory(at: URL(fileURLWithPath: dir),
+                                                         includingPropertiesForKeys: [.contentModificationDateKey],
+                                                         options: [.skipsHiddenFiles]) else { continue }
+            for u in items {
+                if cancel.cancelled { break }
+                let n = u.lastPathComponent
+                let lower = n.lowercased()
+                if lower.hasPrefix("com.apple.") || lower.hasPrefix("group.com.apple.") { continue }
+                if !lower.contains(".") { continue }
+                if isExcluded(u.path) { continue }
+                let owned = ids.contains { lower.hasPrefix($0 + ".") || $0 == lower || $0.hasPrefix(lower + ".") }
+                if owned { continue }
+                if let m = (try? u.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate, m > cutoff { continue }
+                progress(["phase": "残留扫描", "path": n, "index": 0, "count": 0])
+                let b = sizeKB(u.path)
+                if b < 1024 { continue }
+                let parts = lower.split(separator: ".")
+                let key = parts.prefix(3).joined(separator: ".")
+                groups[key, default: []].append(["label": root, "path": u.path, "bytes": b])
+            }
+        }
+        return groups.map { (k, v) in
+            ["name": k, "bytes": v.reduce(0) { $0 + ($1["bytes"] as? Int64 ?? 0) }, "items": v]
+        }.sorted { ($0["bytes"] as? Int64 ?? 0) > ($1["bytes"] as? Int64 ?? 0) }
+    }
+
+    // MARK: - space / big files
+
+    func space(cancel: CancelToken, progress: ([String: Any]) -> Void) -> [String: Any] {
+        let lib = home.appendingPathComponent("Library").path
+        let apps = "/Applications"
+        let dirs: [(String, String, String)] = [
+            (lib, "~/Library", "system"),
+            (apps, "/Applications", "app"),
+            (home.path + "/Documents", "~/Documents", "doc"),
+            (home.path + "/Downloads", "~/Downloads", "doc"),
+            (home.path + "/Pictures", "~/Pictures", "media"),
+            (home.path + "/Movies", "~/Movies", "media"),
+            (home.path + "/Music", "~/Music", "media"),
+            (home.path + "/Desktop", "~/Desktop", "doc")
+        ]
+        var folders: [[String: Any]] = []
+        var sums: [String: Int64] = [:]
+        for (i, d) in dirs.enumerated() {
+            if cancel.cancelled { break }
+            progress(["phase": "统计目录", "path": d.1, "index": i, "count": dirs.count])
+            let b = sizeKB(d.0)
+            folders.append(["path": d.0, "label": d.1, "bytes": b, "cat": d.2])
+            sums[d.2, default: 0] += b
+        }
+        folders.sort { ($0["bytes"] as? Int64 ?? 0) > ($1["bytes"] as? Int64 ?? 0) }
+        let used = (diskDict()["used"] as? Int64) ?? 0
+        let cats: [[String: Any]] = [
+            ["label": "应用", "bytes": sums["app"] ?? 0, "cat": "app"],
+            ["label": "系统", "bytes": sums["system"] ?? 0, "cat": "system"],
+            ["label": "文档", "bytes": sums["doc"] ?? 0, "cat": "doc"],
+            ["label": "媒体", "bytes": sums["media"] ?? 0, "cat": "media"],
+            ["label": "其他", "bytes": max(0, used - (sums.values.reduce(0, +))), "cat": "other"]
+        ]
+        return ["folders": folders, "categories": cats, "disk": diskDict(),
+                "totalUsedByScan": sums.values.reduce(0, +)]
+    }
+
+    func bigFiles(threshold: Int64, cancel: CancelToken, progress: ([String: Any]) -> Void) -> [String: Any] {
+        let roots = [home.path + "/Downloads", home.path + "/Documents", home.path + "/Desktop",
+                     home.path + "/Movies", home.path + "/Pictures", home.path + "/Music",
+                     home.path + "/Library"]
+        let keys: [URLResourceKey] = [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey, .isSymbolicLinkKey]
+        var files: [[String: Any]] = []
+        var total: Int64 = 0
+        for (i, root) in roots.enumerated() {
+            if cancel.cancelled { break }
+            guard fm.fileExists(atPath: root) else { continue }
+            progress(["phase": "查找大文件", "path": (root as NSString).abbreviatingWithTildeInPath, "index": i, "count": roots.count])
+            guard let e = fm.enumerator(at: URL(fileURLWithPath: root), includingPropertiesForKeys: keys,
+                                        options: [.skipsHiddenFiles, .skipsPackageDescendants],
+                                        errorHandler: { _, _ in true }) else { continue }
+            for case let u as URL in e {
+                if cancel.cancelled { break }
+                if isExcluded(u.path) { continue }
+                guard let v = try? u.resourceValues(forKeys: Set(keys)),
+                      v.isRegularFile == true, let size = v.fileSize, Int64(size) >= threshold else { continue }
+                let b = Int64(size)
+                total += b
+                files.append(["name": u.lastPathComponent, "path": u.path, "bytes": b,
+                              "dir": u.deletingLastPathComponent().path,
+                              "mtime": v.contentModificationDate.map { Int($0.timeIntervalSince1970) } ?? 0,
+                              "ext": u.pathExtension.lowercased()])
+                if files.count >= 2000 { break }
+            }
+        }
+        files.sort { ($0["bytes"] as? Int64 ?? 0) > ($1["bytes"] as? Int64 ?? 0) }
+        return ["files": files, "total": total, "threshold": threshold]
+    }
+
+    // MARK: - misc
+
+    func reveal(path: String) {
+        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+    }
+
+    func openPrivacy() {
+        if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
+            NSWorkspace.shared.open(u)
+        }
+    }
+}
