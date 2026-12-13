@@ -492,7 +492,8 @@
   async function ensureLeftovers() {
     if (S.groups || S.leftLoading) return;
     S.leftLoading = true;
-    try { const r = await cmd('leftovers'); S.groups = r.groups || []; }
+    try { const r = await cmd('leftovers'); S.groups = r.groups || [];
+      if (!S.lselTouched) { S.lsel.clear(); S.groups.forEach(g => { if (g.risk !== 'caution') (g.items || []).forEach(it => S.lsel.add(it.path)); }); } }
     catch (e) { S.groups = []; S.leftErr = e.message; }
     S.leftLoading = false;
     render();
@@ -511,10 +512,12 @@
     const sel = S.lsel.size;
     const bytes = (S.groups || []).flatMap(g => g.items).filter(i => S.lsel.has(i.path)).reduce((a, i) => a + i.bytes, 0);
     const total = (S.groups || []).reduce((a, g) => a + g.bytes, 0);
+    const safe = (S.groups || []).filter(g => g.risk !== 'caution').flatMap(g => g.items || []);
+    const safeB = safe.reduce((a, i) => a + i.bytes, 0);
     return `<div class="pagehead"><div><div class="kicker">HISTORY · 历史残留</div>
       <div class="num">${fmt(total)}<i>可清理</i></div>
       <div class="meta">这些是以前卸载后留下的文件（常见于直接把 App 拖进废纸篓）· ${(S.groups || []).length} 组 · ${(S.groups || []).reduce((a,g)=>a+(g.items||[]).length,0)} 项 · 只读大小与元数据</div></div>
-      <div class="spacer"></div><button class="btn ghost" data-act="lsel-safe">只选安全项</button><button class="btn ghost" data-act="lsel-none">取消选择</button><button class="btn primary" data-act="trash-left" ${sel ? '' : 'disabled'}>清理 ${sel} 项 · ${fmt(bytes)}</button></div>
+      <div class="spacer"></div><button class="btn ghost" data-act="lsel-all">全选</button><button class="btn ghost" data-act="lsel-safe">只选安全项</button><button class="btn ghost" data-act="lsel-none">取消</button><button class="btn primary" data-act="safe-left" ${safe.length ? '' : 'disabled'}>清理安全项 · ${fmt(safeB)}</button>${sel && sel !== safe.length ? `<button class="btn ghost" data-act="trash-left">清理已选 ${sel} 项</button>` : ''}</div>
       <div class="card" style="flex:1;min-height:0;overflow:auto;padding:12px">${groups || '<div class="empty">没有发现历史残留</div>'}</div>`;
   }
 
@@ -706,7 +709,7 @@
       const p = t.dataset.bsel; S.bsel.has(p) ? S.bsel.delete(p) : S.bsel.add(p); return render();
     }
     if (t.dataset.lsel) {
-      const p = t.dataset.lsel; S.lsel.has(p) ? S.lsel.delete(p) : S.lsel.add(p); return render();
+      const p = t.dataset.lsel; S.lselTouched = true; S.lsel.has(p) ? S.lsel.delete(p) : S.lsel.add(p); return render();
     }
     if (t.dataset.left) {
       const p = t.dataset.left; S.leftSel.has(p) ? S.leftSel.delete(p) : S.leftSel.add(p); return render();
@@ -768,7 +771,22 @@
         (S.groups || []).forEach(g => { if (g.risk !== 'caution') (g.items || []).forEach(it => S.lsel.add(it.path)); });
         render(); break;
       }
-      case 'lsel-none': S.lsel.clear(); render(); break;
+      case 'lsel-none': S.lselTouched = true; S.lsel.clear(); render(); break;
+      case 'lsel-all': {
+        S.lselTouched = true; S.lsel.clear();
+        (S.groups || []).forEach(g => (g.items || []).forEach(it => S.lsel.add(it.path)));
+        render(); break;
+      }
+      case 'safe-left': {
+        const paths = (S.groups || []).filter(g => g.risk !== 'caution').flatMap(g => (g.items || []).map(it => it.path));
+        if (!paths.length) return;
+        confirmModal({ title: '清理安全项', body: `将把 ${paths.length} 项移入废纸篓，30 天内可撤销。`, ok: '清理', onOk: async () => {
+          showBusy('正在清理');
+          try { const r = await cmd('trashPaths', { paths }); hideBusy(); doneOverlay(r, '残留已清理'); S.groups = null; S.lsel.clear(); }
+          catch (err) { hideBusy(); toast(err.message); }
+        }});
+        break;
+      }
       case 'bsel-visible': {
         S.bsel.clear();
         const active = S.btypes || new Set();

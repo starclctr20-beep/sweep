@@ -2,6 +2,14 @@
 
 All notable changes to Sweep are documented here. The format follows Keep a Changelog; versions follow SemVer.
 
+## [1.1.6] - 2026-12-13
+### Added
+- History: **Select all** and one-click **Clean safe items**, with safe items pre-selected on first load.
+
+### Changed
+- Large files: type filters and select-visible now auto-expand matching groups.
+- Repository: complete third-party provenance, security, privacy, and release policies.
+
 ## [1.1.5] - 2026-12-13
 
 ### Added
