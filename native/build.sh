@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSION="1.0.1"
+VERSION="1.0.2"
 APP="build/Sweep.app"
 DIST="dist"
 WITH_DMG="${1:-}"
@@ -41,6 +41,13 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp build/Sweep "$APP/Contents/MacOS/Sweep"
 cp Info.plist "$APP/Contents/Info.plist"
 cp -R Resources/ui "$APP/Contents/Resources/ui"
+# cache-bust ui assets so WKWebView never serves a stale script after an update
+UI="$APP/Contents/Resources/ui"
+CSSV=$(shasum "$UI/ui.css" | cut -c1-8)
+JSV=$(shasum "$UI/ui.js" | cut -c1-8)
+mv "$UI/ui.css" "$UI/ui.$CSSV.css"
+mv "$UI/ui.js" "$UI/ui.$JSV.js"
+sed -i '' "s/ui\.css/ui.$CSSV.css/; s/ui\.js/ui.$JSV.js/" "$UI/index.html"
 cp build/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
 IDENTITY="${CODESIGN_IDENTITY:--}"

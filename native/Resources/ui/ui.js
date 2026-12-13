@@ -335,22 +335,26 @@
           hideScan();
           doneOverlay(r, '清理完成');
           startScan(true);
-        } catch (e) { hideScan(); toast(e.message); }
+        } catch (e) { hideBusy(); toast(e.message); }
       }
     });
   }
-  function showBusy(title) {
+  function showBusy(title, desc) {
     const o = $('#overlay'); o.classList.remove('hidden');
-    o.innerHTML = `<div class="panel"><div class="kicker">PLEASE WAIT</div><h3 style="margin-top:10px"><span class="spinner"></span>${esc(title)}</h3><p>正在移动到废纸篓，完成后会告诉你释放了多少。</p></div>`;
+    o.innerHTML = `<div class="panel"><div class="kicker">PLEASE WAIT</div><h3 style="margin-top:10px"><span class="spinner"></span>${esc(title)}</h3><p>${esc(desc || '只读大小与元数据，完成后会自动返回。')}</p></div>`;
+  }
+  function hideBusy() {
+    const o = $('#overlay');
+    o.classList.add('hidden');
+    o.innerHTML = '';
   }
 
   // ---------- uninstall ----------
   async function ensureApps() {
     if (S.apps) return;
-    showBusy('读取应用');
     try { const r = await cmd('apps'); S.apps = r.apps || []; }
     catch (e) { toast(e.message); }
-    hideScan(); render();
+    render();
   }
   function uninstallView() {
     if (!S.apps) {
@@ -406,13 +410,12 @@
     S.app = S.apps.find(a => a.path === path) || null;
     S.detail = null; S.leftSel.clear(); render();
     if (!S.app) return;
-    showBusy('扫描残留');
     try {
       const r = await cmd('appDetail', { app: S.app });
       S.detail = r.leftovers || [];
       S.detail.forEach(l => S.leftSel.add(l.path));
     } catch (e) { toast(e.message); }
-    hideScan(); render();
+    render();
   }
   async function doUninstall(withLeftovers) {
     const a = S.app; if (!a) return;
@@ -425,9 +428,9 @@
         showBusy('正在卸载');
         try {
           const r = await cmd('uninstall', { app: a, leftovers });
-          hideScan(); doneOverlay(r, '已卸载 ' + a.name);
+          hideBusy(); doneOverlay(r, '已卸载 ' + a.name);
           S.apps = null; S.app = null; S.detail = null; startScan(true);
-        } catch (e) { hideScan(); toast(e.message); }
+        } catch (e) { hideBusy(); toast(e.message); }
       }
     });
   }
@@ -435,10 +438,9 @@
   // ---------- leftovers ----------
   async function ensureLeftovers() {
     if (S.groups) return;
-    showBusy('扫描残留');
     try { const r = await cmd('leftovers'); S.groups = r.groups || []; }
     catch (e) { toast(e.message); }
-    hideScan(); render();
+    render();
   }
   function leftoversView() {
     if (!S.groups) { setTimeout(ensureLeftovers, 50); return `<div class="empty"><span class="spinner"></span>正在对照已安装应用…</div>`; }
@@ -461,9 +463,8 @@
   // ---------- space ----------
   async function ensureSpace() {
     if (S.space) return;
-    showBusy('统计空间');
     try { S.space = await cmd('space'); } catch (e) { toast(e.message); }
-    hideScan(); render();
+    render();
   }
   function spaceView() {
     if (!S.space) { setTimeout(ensureSpace, 50); return `<div class="empty"><span class="spinner"></span>正在统计目录大小…</div>`; }
@@ -490,9 +491,8 @@
 
   // ---------- big files ----------
   async function ensureBig() {
-    showBusy('查找大文件');
     try { S.big = await cmd('bigFiles', { threshold: S.threshold }); } catch (e) { toast(e.message); }
-    hideScan(); render();
+    render();
   }
   function bigView() {
     if (!S.big) { setTimeout(ensureBig, 50); return `<div class="empty"><span class="spinner"></span>正在查找大文件…</div>`; }
@@ -667,8 +667,8 @@
         const paths = Array.from(S.bsel);
         confirmModal({ title: '移到废纸篓', body: `将把 ${paths.length} 个文件（${fmt(paths.reduce((a, p) => a + ((S.big.files.find(f => f.path === p) || {}).bytes || 0), 0))}）移入废纸篓，30 天内可撤销。`, ok: '移入废纸篓', onOk: async () => {
           showBusy('正在移动');
-          try { const r = await cmd('trashPaths', { paths }); hideScan(); doneOverlay(r, '已移入废纸篓'); S.big = null; S.bsel.clear(); }
-          catch (err) { hideScan(); toast(err.message); }
+          try { const r = await cmd('trashPaths', { paths }); hideBusy(); doneOverlay(r, '已移入废纸篓'); S.big = null; S.bsel.clear(); }
+          catch (err) { hideBusy(); toast(err.message); }
         }});
         break;
       }
@@ -677,8 +677,8 @@
         if (!paths.length) return;
         confirmModal({ title: '清理残留', body: `将把 ${paths.length} 项移入废纸篓，30 天内可撤销。请确认这些不是仍在用的目录。`, ok: '清理', onOk: async () => {
           showBusy('正在清理');
-          try { const r = await cmd('trashPaths', { paths }); hideScan(); doneOverlay(r, '残留已清理'); S.groups = null; S.lsel.clear(); }
-          catch (err) { hideScan(); toast(err.message); }
+          try { const r = await cmd('trashPaths', { paths }); hideBusy(); doneOverlay(r, '残留已清理'); S.groups = null; S.lsel.clear(); }
+          catch (err) { hideBusy(); toast(err.message); }
         }});
         break;
       }

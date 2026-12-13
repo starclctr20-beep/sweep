@@ -127,7 +127,9 @@ h1{font-size:13px;font-weight:600;margin:2px 0 0;letter-spacing:.01em}
 .foot{height:40px;flex:0 0 40px;display:flex;align-items:center;gap:10px;padding:0 16px;border-top:1px solid var(--line);font-size:9.5px;color:var(--dim)}
 
 /* split (uninstall) */
-.split{flex:1;min-height:0;display:grid;grid-template-columns:340px 1fr;gap:14px}
+.split{flex:1;min-height:0;display:grid;grid-template-columns:340px 1fr;grid-template-rows:minmax(0,1fr);gap:14px;overflow:hidden}
+.split>.card{min-height:0;height:100%}
+.alist{display:flex;flex-direction:column}
 .alist .row{min-height:52px}
 .detail{padding:18px;display:flex;flex-direction:column;overflow:auto}
 .dhead{display:flex;gap:12px;align-items:flex-start}
@@ -183,7 +185,7 @@ h1{font-size:13px;font-weight:600;margin:2px 0 0;letter-spacing:.01em}
 .pathrow .x{margin-left:auto;color:var(--dim)}
 
 /* overlays */
-.overlay{position:fixed;inset:0;background:rgba(238,239,248,.72);backdrop-filter:blur(22px);display:flex;align-items:center;justify-content:center;z-index:40}
+.overlay{position:fixed;inset:0;background:rgba(238,239,248,.94);display:flex;align-items:center;justify-content:center;z-index:40}
 .panel{width:min(520px,86vw);background:rgba(255,255,255,.8);border:1px solid #fff;border-radius:20px;box-shadow:0 30px 80px rgba(30,36,80,.22);padding:30px}
 .panel .big{font-family:var(--serif);font-size:72px;line-height:1;letter-spacing:-.05em;margin-top:8px;display:flex;align-items:flex-end;gap:6px}
 .panel .big i{font-style:normal;font-size:12px;color:var(--dim);padding-bottom:6px}

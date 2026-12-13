@@ -145,7 +145,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         let config = WKWebViewConfiguration()
         config.userContentController.add(bridge, name: "sweep")
-        config.websiteDataStore = .default()
+        config.websiteDataStore = .nonPersistent()
 
         webView = WKWebView(frame: .zero, configuration: config)
         webView.setValue(false, forKey: "drawsBackground")
@@ -217,7 +217,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
                 webView.evaluateJavaScript("document.querySelector('[data-route=\"\(route)\"]').click(); 'ok'", completionHandler: nil)
             }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) {
+        let delay = Double(ProcessInfo.processInfo.environment["SWEEP_SHOT_DELAY"] ?? "") ?? 2.2
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
             webView.evaluateJavaScript("window.getSelection().removeAllRanges(); if (document.activeElement) document.activeElement.blur(); 'ok'") { _, _ in
                 let cfg = WKSnapshotConfiguration()
                 cfg.rect = webView.bounds
