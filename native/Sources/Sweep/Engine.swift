@@ -566,7 +566,7 @@ final class Engine {
     func appList(cancel: CancelToken, progress: ([String: Any]) -> Void) -> [[String: Any]] {
         var out: [[String: Any]] = []
         var seen = Set<String>()
-        for dir in ["/Applications", home.appendingPathComponent("Applications").path] {
+        for dir in ["/Applications", "/System/Applications", home.appendingPathComponent("Applications").path] {
             guard let items = try? fm.contentsOfDirectory(at: URL(fileURLWithPath: dir),
                                                          includingPropertiesForKeys: [.isDirectoryKey],
                                                          options: [.skipsHiddenFiles]) else { continue }
@@ -780,46 +780,120 @@ final class Engine {
 
     func installedBundleIDs() -> Set<String> {
         var ids = Set<String>()
-        for dir in ["/Applications", home.appendingPathComponent("Applications").path] {
+        for dir in ["/Applications", "/System/Applications", home.appendingPathComponent("Applications").path] {
             guard let items = try? fm.contentsOfDirectory(at: URL(fileURLWithPath: dir), includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else { continue }
             for u in items where u.pathExtension.lowercased() == "app" {
                 if let b = Bundle(url: u), let bid = b.bundleIdentifier { ids.insert(bid.lowercased()) }
             }
         }
+        // vendor apps installed outside /Applications (e.g. Microsoft AutoUpdate under MAU2.0)
+        let vendors = ["/Library/Application Support", "/Library/PrivilegedHelperTools"]
+        for base in vendors {
+            guard let e = fm.enumerator(at: URL(fileURLWithPath: base), includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]) else { continue }
+            var depth = 0
+            for case let u as URL in e {
+                if u.pathExtension.lowercased() == "app" {
+                    if let b = Bundle(url: u), let bid = b.bundleIdentifier { ids.insert(bid.lowercased()) }
+                }
+                depth += 1
+                if depth > 400 { break }
+            }
+        }
         return ids
+    }
+
+    private func duSizes(_ paths: [String]) -> [String: Int64] {
+        guard !paths.isEmpty else { return [:] }
+        var out: [String: Int64] = [:]
+        var i = 0
+        while i < paths.count {
+            let chunk = Array(paths[i..<min(i + 160, paths.count)])
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/du")
+            p.arguments = ["-sk"] + chunk
+            let pipe = Pipe()
+            p.standardOutput = pipe
+            p.standardError = FileHandle.nullDevice
+            do { try p.run() } catch { i += 160; continue }
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            p.waitUntilExit()
+            let text = String(decoding: data, as: UTF8.self)
+            for line in text.split(separator: "\n") {
+                let parts = line.split(separator: "\t", maxSplits: 1).map(String.init)
+                if parts.count == 2, let kb = Int64(parts[0]) { out[parts[1]] = kb * 1024 }
+            }
+            i += 160
+        }
+        return out
     }
 
     func leftoverScan(cancel: CancelToken, progress: ([String: Any]) -> Void) -> [[String: Any]] {
         let ids = installedBundleIDs()
+        var roots: [(String, String, String)] = []
         let lib = home.appendingPathComponent("Library").path
-        let roots = ["Containers", "Application Support", "Caches", "Group Containers", "Preferences", "HTTPStorages"]
-        var groups: [String: [[String: Any]]] = [:]
-        let cutoff = Date().addingTimeInterval(-7 * 86_400)
-        for root in roots {
-            let dir = lib + "/" + root
+        for r in ["Caches", "Logs", "WebKit", "Cookies", "HTTPStorages", "Saved Application State", "LaunchAgents",
+                  "Preferences", "Application Support", "Containers", "Group Containers"] {
+            let risk = ["Caches", "Logs", "WebKit", "Cookies", "HTTPStorages", "Saved Application State", "LaunchAgents"].contains(r) ? "safe" : "caution"
+            roots.append((lib, r, risk))
+        }
+        for r in ["Caches", "Logs", "LaunchAgents", "LaunchDaemons"] {
+            let risk = ["Caches", "Logs", "LaunchAgents"].contains(r) ? "safe" : "caution"
+            roots.append(("/Library", r, risk))
+        }
+        var candidates: [(String, String, String, String)] = []
+        let cutoff = Date().addingTimeInterval(-86_400)
+        for (base, root, risk) in roots {
+            let dir = base + "/" + root
             guard let items = try? fm.contentsOfDirectory(at: URL(fileURLWithPath: dir),
                                                          includingPropertiesForKeys: [.contentModificationDateKey],
                                                          options: [.skipsHiddenFiles]) else { continue }
             for u in items {
                 if cancel.cancelled { break }
-                let n = u.lastPathComponent
-                let lower = n.lowercased()
-                if lower.hasPrefix("com.apple.") || lower.hasPrefix("group.com.apple.") { continue }
-                if !lower.contains(".") { continue }
+                var n = u.lastPathComponent.lowercased()
+                for suffix in [".savedstate", ".binarycookies", ".plist"] where n.hasSuffix(suffix) {
+                    n = String(n.dropLast(suffix.count))
+                }
+                if n.hasPrefix("com.apple.") || n.hasPrefix("group.com.apple.") { continue }
+                if !n.contains(".") { continue }
+                let first = String(n.split(separator: ".").first ?? "")
+                let tlds: Set<String> = ["com","org","net","io","co","me","dev","app","cn","us","uk","de","fr","jp","ru","tv","cc","xyz","info","biz","ai","gg","sh","so","to","fm","eu","ch","se","no","fi","dk","pl","nl","be","at","it","es","pt","ca","au","nz","kr","tw","hk","sg","in","br","mx","ar","za","tr","il","ae","sa"]
+                if !tlds.contains(first) { continue }
+                if ["log","logs","gz","plist","db","json","txt","zip","dmg"].contains(String(n.split(separator: ".").last ?? "")) { continue }
+                if ["com.microsoft.autoupdate", "com.google.keystone", "com.google.googleupdater"].contains(where: { n.hasPrefix($0) }) { continue }
                 if isExcluded(u.path) { continue }
-                let owned = ids.contains { lower.hasPrefix($0 + ".") || $0 == lower || $0.hasPrefix(lower + ".") }
+                let owned = ids.contains { n == $0 || n.hasPrefix($0 + ".") || $0.hasPrefix(n + ".") }
                 if owned { continue }
+                if base == "/Library" {
+                    let vendor = n.split(separator: ".").prefix(2).joined(separator: ".")
+                    if ids.contains(where: { $0.hasPrefix(vendor + ".") }) { continue }
+                }
                 if let m = (try? u.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate, m > cutoff { continue }
-                progress(["phase": "残留扫描", "path": n, "index": 0, "count": 0])
-                let b = sizeKB(u.path)
-                if b < 1024 { continue }
-                let parts = lower.split(separator: ".")
-                let key = parts.prefix(3).joined(separator: ".")
-                groups[key, default: []].append(["label": root, "path": u.path, "bytes": b])
+                candidates.append((root, n, u.path, risk))
             }
         }
-        return groups.map { (k, v) in
-            ["name": k, "bytes": v.reduce(0) { $0 + ($1["bytes"] as? Int64 ?? 0) }, "items": v]
+        let sizes = duSizes(candidates.map { $0.2 })
+        var groups: [String: [String: Any]] = [:]
+        for c in candidates {
+            if cancel.cancelled { break }
+            let b = sizes[c.2] ?? 0
+            if b < 256 { continue }
+            progress(["phase": "历史残留", "path": (c.2 as NSString).lastPathComponent, "index": 0, "count": 0])
+            if var g = groups[c.1] {
+                var items = g["items"] as? [[String: Any]] ?? []
+                items.append(["label": c.0, "path": c.2, "bytes": b, "risk": c.3])
+                g["items"] = items
+                groups[c.1] = g
+            } else {
+                groups[c.1] = ["name": c.1, "risk": c.3,
+                               "items": [["label": c.0, "path": c.2, "bytes": b, "risk": c.3]]]
+            }
+        }
+        return groups.values.compactMap { g -> [String: Any]? in
+            let items = g["items"] as? [[String: Any]] ?? []
+            let bytes = items.reduce(Int64(0)) { $0 + ($1["bytes"] as? Int64 ?? 0) }
+            if bytes < 512 { return nil }
+            let risk = items.contains(where: { ($0["risk"] as? String) == "caution" }) ? "caution" : "safe"
+            return ["name": g["name"] ?? "", "risk": risk, "bytes": bytes, "items": items]
         }.sorted { ($0["bytes"] as? Int64 ?? 0) > ($1["bytes"] as? Int64 ?? 0) }
     }
 
