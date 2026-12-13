@@ -487,18 +487,12 @@ final class Engine {
             guard allowedTarget(p) else { errors.append(p); continue }
             guard !isExcluded(p), fm.fileExists(atPath: p) else { errors.append(p); continue }
             let b = sizeKB(p)
-            do {
-                var r: NSURL?
-                try fm.trashItem(at: URL(fileURLWithPath: p), resultingItemURL: &r)
-                items.append(JournalItem(original: p, trashed: r?.path, bytes: b))
+            let res = moveToTrash(p)
+            if let dest = res.0 {
+                items.append(JournalItem(original: p, trashed: dest, bytes: b))
                 freed += b
-            } catch {
-                if let dest = adminMoveToTrash(p) {
-                    items.append(JournalItem(original: p, trashed: dest, bytes: b))
-                    freed += b
-                } else {
-                    errors.append("\(p)：\(error.localizedDescription)")
-                }
+            } else {
+                errors.append("\(p)：\(res.1 ?? "未知错误")")
             }
         }
         if !items.isEmpty {
@@ -644,18 +638,12 @@ final class Engine {
             guard allowedTarget(p) else { errors.append(p); continue }
             guard fm.fileExists(atPath: p) else { continue }
             let b = sizeKB(p)
-            do {
-                var r: NSURL?
-                try fm.trashItem(at: URL(fileURLWithPath: p), resultingItemURL: &r)
-                items.append(JournalItem(original: p, trashed: r?.path, bytes: b))
+            let res = moveToTrash(p)
+            if let dest = res.0 {
+                items.append(JournalItem(original: p, trashed: dest, bytes: b))
                 freed += b
-            } catch {
-                if let dest = adminMoveToTrash(p) {
-                    items.append(JournalItem(original: p, trashed: dest, bytes: b))
-                    freed += b
-                } else {
-                    errors.append("\(p)：\(error.localizedDescription)")
-                }
+            } else {
+                errors.append("\(p)：\(res.1 ?? "未知错误")")
             }
         }
         let entry = JournalEntry(id: UUID().uuidString, date: Date(), kind: "uninstall",
@@ -666,23 +654,77 @@ final class Engine {
         return ["freed": freed, "count": items.count, "journalId": entry.id, "errors": errors]
     }
 
-    private func adminMoveToTrash(_ path: String) -> String? {
+    private func log(_ line: String) {
+        let dir = home.appendingPathComponent("Library/Logs", isDirectory: true)
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("Sweep.log")
+        let stamp = ISO8601DateFormatter().string(from: Date())
+        let text = "[\(stamp)] \(line)\n"
+        if let h = try? FileHandle(forWritingTo: url) {
+            h.seekToEndOfFile(); h.write(text.data(using: .utf8)!); try? h.close()
+        } else {
+            try? text.write(to: url, atomically: true, encoding: .utf8)
+        }
+    }
+
+    private func moveToTrash(_ path: String) -> (String?, String?) {
+        var lastError = ""
+        do {
+            var r: NSURL?
+            try fm.trashItem(at: URL(fileURLWithPath: path), resultingItemURL: &r)
+            log("trash ok: \(path)")
+            return (r?.path ?? "~/.Trash/\(path)", nil)
+        } catch {
+            lastError = error.localizedDescription
+            log("trashItem failed: \(path) — \(error)")
+        }
+        let sem = DispatchSemaphore(value: 0)
+        var recycled = false
+        NSWorkspace.shared.recycle([URL(fileURLWithPath: path)]) { _, err in
+            recycled = (err == nil)
+            if let err = err { lastError = err.localizedDescription }
+            sem.signal()
+        }
+        if sem.wait(timeout: .now() + 8) == .timedOut { log("recycle timeout: \(path)") }
+        if recycled {
+            log("recycle ok: \(path)")
+            return ("~/.Trash/\(path)", nil)
+        }
         let trash = home.appendingPathComponent(".Trash", isDirectory: true)
         let base = (path as NSString).lastPathComponent
         var dest = trash.appendingPathComponent(base)
         var i = 2
         while fm.fileExists(atPath: dest.path) {
-            dest = trash.appendingPathComponent("\(base) \(i)")
-            i += 1
+            dest = trash.appendingPathComponent("\(base) \(i)"); i += 1
+        }
+        do {
+            try fm.moveItem(at: URL(fileURLWithPath: path), to: dest)
+            log("move ok: \(path) -> \(dest.path)")
+            return (dest.path, nil)
+        } catch {
+            lastError = error.localizedDescription
+            log("move failed: \(path) — \(error)")
         }
         let script = "on run argv\ndo shell script \"mv \" & quoted form of item 1 of argv & \" \" & quoted form of item 2 of argv with administrator privileges\nend run"
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
         p.arguments = ["-e", script, path, dest.path]
-        p.standardOutput = Pipe(); p.standardError = Pipe()
-        do { try p.run() } catch { return nil }
-        p.waitUntilExit()
-        return fm.fileExists(atPath: dest.path) ? dest.path : nil
+        let out = Pipe(); let errPipe = Pipe()
+        p.standardOutput = out; p.standardError = errPipe
+        do {
+            try p.run(); p.waitUntilExit()
+            if p.terminationStatus == 0 && fm.fileExists(atPath: dest.path) {
+                log("admin move ok: \(path) -> \(dest.path)")
+                return (dest.path, nil)
+            }
+            let e = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+            lastError = e.isEmpty ? "管理员授权未完成" : e.trimmingCharacters(in: .whitespacesAndNewlines)
+            log("admin move failed: \(path) — \(lastError)")
+        } catch {
+            lastError = error.localizedDescription
+            log("admin spawn failed: \(path) — \(error)")
+        }
+        return (nil, lastError)
     }
 
     func installedBundleIDs() -> Set<String> {
