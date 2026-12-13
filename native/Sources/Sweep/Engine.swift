@@ -611,6 +611,22 @@ final class Engine {
         var items: [JournalItem] = []
         var freed: Int64 = 0
         var errors: [String] = []
+        let name = app["name"] as? String ?? "应用"
+        if let p = app["path"] as? String,
+           let bid = Bundle(path: p)?.bundleIdentifier {
+            let running = NSRunningApplication.runningApplications(withBundleIdentifier: bid)
+            if !running.isEmpty {
+                running.forEach { $0.terminate() }
+                let deadline = Date().addingTimeInterval(2.5)
+                while Date() < deadline && running.contains(where: { !$0.isTerminated }) {
+                    usleep(100_000)
+                }
+                if running.contains(where: { !$0.isTerminated }) {
+                    return ["freed": 0, "count": 0, "running": true,
+                            "errors": ["\(name) 仍在运行，请手动退出后再试"]]
+                }
+            }
+        }
         var paths = leftovers
         if let p = app["path"] as? String { paths.insert(p, at: 0) }
         for p in paths {

@@ -216,6 +216,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
             if !route.isEmpty {
                 webView.evaluateJavaScript("document.querySelector('[data-route=\"\(route)\"]').click(); 'ok'", completionHandler: nil)
             }
+            if let js = ProcessInfo.processInfo.environment["SWEEP_JS"] {
+                webView.evaluateJavaScript(js, completionHandler: nil)
+            }
         }
         let delay = Double(ProcessInfo.processInfo.environment["SWEEP_SHOT_DELAY"] ?? "") ?? 2.2
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) {

@@ -186,8 +186,9 @@
     o.innerHTML = `<div class="panel">
       <div class="kicker">CLEAN · 完成</div>
       <h3 style="margin-top:10px">${esc(label)}</h3>
-      <div class="big"><b>${GBf(r.freed)}</b><i>GB</i></div>
+      <div class="big"><b>${fmtParts(r.freed).n}</b><i>${fmtParts(r.freed).u}</i></div>
       <p>${r.count || 0} 项已移入废纸篓${r.permanent ? ' · 含永久删除，不可撤销' : ''} · 本机执行，没有上传</p>
+      ${(r.errors && r.errors.length) ? `<p class="warn">${r.errors.length} 项未能移动：${esc(r.errors[0])}${r.errors.length > 1 ? ' 等' : ''}</p>` : ''}
       <div class="acts">
         ${r.permanent ? '' : `<button class="btn ghost" data-undo="${esc(r.journalId || '')}">撤销本次</button>`}
         <button class="btn primary" data-close-overlay>完成</button>
@@ -422,13 +423,15 @@
     const leftovers = withLeftovers ? Array.from(S.leftSel) : [];
     confirmModal({
       title: '卸载 ' + a.name,
-      body: `应用与 ${leftovers.length} 项残留会被移入废纸篓，可在 30 天内撤销。`,
+      body: `会先退出应用，再把应用与 ${leftovers.length} 项残留移入废纸篓，可在 30 天内撤销。`,
       ok: '卸载',
       onOk: async () => {
         showBusy('正在卸载');
         try {
           const r = await cmd('uninstall', { app: a, leftovers });
-          hideBusy(); doneOverlay(r, '已卸载 ' + a.name);
+          hideBusy();
+          if (r.running) { toast(r.errors && r.errors[0] ? r.errors[0] : '应用正在运行，请先退出'); render(); return; }
+          doneOverlay(r, (r.errors && r.errors.length ? '部分完成 · ' : '已卸载 ') + a.name);
           S.apps = null; S.app = null; S.detail = null; startScan(true);
         } catch (e) { hideBusy(); toast(e.message); }
       }
