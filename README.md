@@ -13,7 +13,7 @@
 - 七个界面全部接真实引擎：概览、智能清理、卸载应用、残留扫描、空间分析、大文件、设置；另有扫描进行中 / 清理完成两个状态。
 - 删除一律走系统废纸篓，30 天内可从「应用内历史」撤销；只读文件大小与元数据，不读内容、不上传、无遥测。
 - 邮件缓存与部分日志需要「完全磁盘访问权限」（界面顶部会提示并可直接跳转授权）。
-- 本地构建：`cd native && ./build.sh --dmg`（需 Xcode Command Line Tools）；同样步骤写在 `.github/workflows/native.yml`。
+- 本地构建：`cd native && ./build.sh --dmg`（需 Xcode Command Line Tools）；同样步骤写在 `.github/workflows/native.yml`。当前账户的托管 macOS runner 会立即取消（配额限制），所以 v1.0.0 的 dmg 是本机构建后上传的。
 
 ## 目录
 
