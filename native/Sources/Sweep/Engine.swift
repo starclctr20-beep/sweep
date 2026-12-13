@@ -140,6 +140,64 @@ final class Engine {
         return !fm.fileExists(atPath: mail)
     }
 
+
+    // MARK: update check
+
+    func checkUpdate() -> [String: Any] {
+        let current = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0"
+        guard let url = URL(string: "https://api.github.com/repos/starclctr20-beep/sweep/releases/latest") else {
+            return ["ok": false, "error": "bad url"]
+        }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 8
+        req.setValue("Sweep/" + current, forHTTPHeaderField: "User-Agent")
+
+        let sem = DispatchSemaphore(value: 0)
+        var out: [String: Any] = ["ok": false, "error": "网络不可用"]
+
+        URLSession.shared.dataTask(with: req) { data, _, err in
+            defer { sem.signal() }
+            if let err = err { out = ["ok": false, "error": err.localizedDescription]; return }
+            guard let data = data,
+                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let tag = obj["tag_name"] as? String else {
+                out = ["ok": false, "error": "无法解析版本信息"]
+                return
+            }
+            let latest = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
+            func parts(_ v: String) -> [Int] {
+                v.split(separator: ".").map { Int($0.prefix(while: { $0.isNumber })) ?? 0 }
+            }
+            let a = parts(latest), b = parts(current)
+            var newer = false
+            for i in 0..<max(a.count, b.count) {
+                let x = i < a.count ? a[i] : 0
+                let y = i < b.count ? b[i] : 0
+                if x != y { newer = x > y; break }
+            }
+            out = [
+                "ok": true,
+                "current": current,
+                "latest": latest,
+                "newer": newer,
+                "url": (obj["html_url"] as? String) ?? "https://github.com/starclctr20-beep/sweep/releases"
+            ]
+        }.resume()
+
+        if sem.wait(timeout: .now() + 10) == .timedOut {
+            return ["ok": false, "error": "检查超时"]
+        }
+        return out
+    }
+
+    func openURLString(_ raw: String) {
+        guard let url = URL(string: raw), let scheme = url.scheme?.lowercased(),
+              scheme == "https",
+              url.host == "github.com",
+              url.path.hasPrefix("/starclctr20-beep/sweep") else { return }
+        NSWorkspace.shared.open(url)
+    }
+
     // MARK: - helpers
 
     func sizeKB(_ path: String) -> Int64 {
