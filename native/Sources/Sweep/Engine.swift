@@ -780,23 +780,18 @@ final class Engine {
 
     func installedBundleIDs() -> Set<String> {
         var ids = Set<String>()
-        for dir in ["/Applications", "/System/Applications", home.appendingPathComponent("Applications").path] {
+        for dir in ["/Applications", home.appendingPathComponent("Applications").path] {
             guard let items = try? fm.contentsOfDirectory(at: URL(fileURLWithPath: dir), includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else { continue }
             for u in items where u.pathExtension.lowercased() == "app" {
-                if let b = Bundle(url: u), let bid = b.bundleIdentifier { ids.insert(bid.lowercased()) }
+                if let b = Bundle(url: u), let raw = b.bundleIdentifier { let bid = raw.lowercased(); if !bid.hasPrefix("com.apple.") { ids.insert(bid) } }
             }
         }
-        // vendor apps installed outside /Applications (e.g. Microsoft AutoUpdate under MAU2.0)
-        let vendors = ["/Library/Application Support", "/Library/PrivilegedHelperTools"]
+        // vendor apps installed outside /Applications (keep this shallow: deep scans are slow and noisy)
+        let vendors = ["/Library/Application Support/Microsoft/MAU2.0", "/Library/PrivilegedHelperTools"]
         for base in vendors {
-            guard let e = fm.enumerator(at: URL(fileURLWithPath: base), includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]) else { continue }
-            var depth = 0
-            for case let u as URL in e {
-                if u.pathExtension.lowercased() == "app" {
-                    if let b = Bundle(url: u), let bid = b.bundleIdentifier { ids.insert(bid.lowercased()) }
-                }
-                depth += 1
-                if depth > 400 { break }
+            guard let items = try? fm.contentsOfDirectory(at: URL(fileURLWithPath: base), includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else { continue }
+            for u in items where u.pathExtension.lowercased() == "app" {
+                if let b = Bundle(url: u), let raw = b.bundleIdentifier { let bid = raw.lowercased(); if !bid.hasPrefix("com.apple.") { ids.insert(bid) } }
             }
         }
         return ids
@@ -828,7 +823,9 @@ final class Engine {
     }
 
     func leftoverScan(cancel: CancelToken, progress: ([String: Any]) -> Void) -> [[String: Any]] {
+        let t0 = Date()
         let ids = installedBundleIDs()
+        log("leftover: installed ids \(ids.count) in \(String(format: "%.2f", Date().timeIntervalSince(t0)))s")
         var roots: [(String, String, String)] = []
         let lib = home.appendingPathComponent("Library").path
         for r in ["Caches", "Logs", "WebKit", "Cookies", "HTTPStorages", "Saved Application State", "LaunchAgents",
@@ -871,7 +868,9 @@ final class Engine {
                 candidates.append((root, n, u.path, risk))
             }
         }
+        log("leftover: candidates \(candidates.count) collected in \(String(format: "%.2f", Date().timeIntervalSince(t0)))s")
         let sizes = duSizes(candidates.map { $0.2 })
+        log("leftover: sized in \(String(format: "%.2f", Date().timeIntervalSince(t0)))s")
         var groups: [String: [String: Any]] = [:]
         for c in candidates {
             if cancel.cancelled { break }
@@ -888,16 +887,39 @@ final class Engine {
                                "items": [["label": c.0, "path": c.2, "bytes": b, "risk": c.3]]]
             }
         }
+        func prettify(_ id: String) -> String {
+            var parts = id.split(separator: ".").map(String.init)
+            if let f = parts.first?.lowercased(), ["com", "org", "net", "io", "cn"].contains(f) { parts.removeFirst() }
+            if parts.count >= 2, parts[0].lowercased() == parts[1].lowercased() { parts.removeFirst() }
+            return parts.map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
+        }
+        let wanted = Set(groups.keys.map { $0.lowercased() })
+        let lsNames: [String: String] = [:]
+        let staticNames: [String: String] = [
+            "com.tencent.happymj": "腾讯欢乐麻将",
+            "com.zhitu.majianggame": "麻将经典版",
+            "com.iboysoft.ntfs-assistant-website-zh": "赤友 NTFS 助手",
+            "com.iboysoft.appdiscoverykit": "赤友磁盘工具",
+            "com.iboysoft.drivemanager": "赤友 DiskGeeker",
+            "com.openai.sky.cuaservice": "ChatGPT",
+            "com.microsoft.sharepoint-mac": "SharePoint",
+            "com.microsoft.syncreporter": "OneDrive 同步报告",
+            "com.microsoft.onedrivestandaloneupdater": "OneDrive 更新器",
+            "com.microsoft.errorreporting": "Microsoft 错误报告",
+            "com.shunwang.swupdater.update": "顺网更新器",
+            "org.libreoffice.script.quicklookthumbnail": "LibreOffice",
+            "com.crashlytics.data": "Crashlytics"
+        ]
         return groups.values.compactMap { g -> [String: Any]? in
             let items = g["items"] as? [[String: Any]] ?? []
             let bytes = items.reduce(Int64(0)) { $0 + ($1["bytes"] as? Int64 ?? 0) }
             if bytes < 512 { return nil }
             let risk = items.contains(where: { ($0["risk"] as? String) == "caution" }) ? "caution" : "safe"
-            return ["name": g["name"] ?? "", "risk": risk, "bytes": bytes, "items": items]
+            let id = (g["name"] as? String) ?? ""
+            let title = lsNames[id.lowercased()] ?? staticNames[id.lowercased()] ?? prettify(id)
+            return ["name": id, "title": title, "risk": risk, "bytes": bytes, "items": items]
         }.sorted { ($0["bytes"] as? Int64 ?? 0) > ($1["bytes"] as? Int64 ?? 0) }
     }
-
-    // MARK: - space / big files
 
     func space(cancel: CancelToken, progress: ([String: Any]) -> Void) -> [String: Any] {
         let lib = home.appendingPathComponent("Library").path
