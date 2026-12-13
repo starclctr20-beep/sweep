@@ -1,36 +1,61 @@
 # Sweep
 
-A native macOS cleanup and uninstall utility. Local-only, no telemetry, no account.
+A native macOS cleaner and uninstaller. Local-only: no account, no telemetry, no cloud processing.
 
-> Status: public preview. Distributed ad-hoc signed; notarization is not enabled yet.
+**Status:** public preview · ad-hoc signed · notarization not enabled yet.
 
-## Features
+---
 
-- **Smart clean** — categorized scan of caches, developer artifacts, installers, browser caches, logs and mail attachments. Every deletion is moved to the Trash first.
-- **Uninstall** — detects running processes and helper daemons, quits them, moves the app bundle and its leftovers to the Trash, and records an undo journal.
-- **Leftover scan** — finds files left behind by apps removed outside Sweep (Containers, Group Containers, Preferences, LaunchAgents, Logs, Saved State, WebKit, Cookies).
-- **Space analysis** — folder treemap based on real `du` sizes; drill down from a folder to its children.
-- **Large files** — threshold filter (100 MB / 500 MB / 1 GB), automatic type classification by extension, multi-select and bulk move to Trash.
-- **Settings** — auto-scan, confirmation policy, exclusions, history retention, update check.
+## What it does
 
-## Architecture
+| Area | Behavior |
+| --- | --- |
+| Smart clean | Scans caches, developer artifacts, installers, browser data, logs, mail attachments. Every removal is a move to the Trash. |
+| Uninstall | Stops the app and its bundled helpers, moves the bundle and matched leftovers to the Trash, writes an undo journal. |
+| Leftovers | Finds data left by apps removed outside Sweep: Containers, Group Containers, Preferences, LaunchAgents, Logs, Saved State, WebKit, Cookies. |
+| Space | Folder treemap based on real `du` sizes, with drill-down. |
+| Large files | Threshold filter, automatic type classification, type filters, multi-select, bulk Trash. |
+| Settings | Scan policy, confirmation, exclusions, history retention, update check. |
 
-```
-Sweep.app
-├─ Swift shell (AppKit)          window, WKWebView, Menu, update check
-├─ Engine (Swift)                scanning, sizing, trash, journal, settings
-└─ UI (HTML/CSS/JS)              shipped in Contents/Resources/ui
-        ↕ window.sweep bridge (JSON)
-```
+Design references live in [docs/DESIGN.md](docs/DESIGN.md) (Chinese). Release notes follow [CHANGELOG.md](CHANGELOG.md).
 
-- No third-party runtime dependencies; only AppKit / WebKit / Foundation.
-- Sizes are measured with `du -sk` in batches; file contents are never read.
-- Names are resolved from the bundle (`CFBundleDisplayName`), a persisted
-  `Bundle ID → name` map, and a readable Bundle-ID fallback.
+## Safety model
+
+Sweep is built around reversible operations, not privileged deletion.
+
+1. **Trash first.** Cleanup items are moved to the user's Trash; removal is never `unlink`.
+2. **Undo window.** Uninstall records a journal and keeps a 30-day undo window.
+3. **Confirmation.** Deletions require an explicit confirmation that lists paths and sizes.
+4. **No content reads.** Sizes and metadata only (`du`, `stat`, bundle metadata). File contents are never parsed.
+5. **Protected paths.** System locations and the running app are excluded; Apple system apps are hidden by default.
+6. **Privilege only when required.** Apps owned by `root` (for example, some installers) require an administrator prompt; normal apps are removed as the current user.
+7. **No silent escalation.** If authorization is cancelled or denied, Sweep reports the failure instead of retrying in the background.
+
+## Permissions
+
+- **Full Disk Access** (optional): required to size and clean other apps' containers and Mail data. Without it, those categories are skipped with a visible notice.
+- **Administrator prompt** (optional): required to move `root`-owned app bundles to the Trash.
+
+Sweep never asks for a password for routine cache cleanup.
+
+## Privacy
+
+- All scanning happens on-device.
+- No analytics, crash reporting, or usage collection.
+- The only network request is an update check: `GET https://api.github.com/repos/starclctr20-beep/sweep/releases/latest` when the user clicks **Check for Updates**.
+- Local state is stored in `~/Library/Application Support/Sweep`; logs in `~/Library/Logs/Sweep.log`.
+
+See [PRIVACY.md](PRIVACY.md) and [SECURITY.md](SECURITY.md).
+
+## Install
+
+1. Download `Sweep-<version>.dmg` from [Releases](https://github.com/starclctr20-beep/sweep/releases).
+2. Open the DMG and drag **Sweep** into **Applications**.
+3. First launch: right-click **Sweep** → **Open** (the build is ad-hoc signed and not notarized).
+
+Requires macOS 13 or later. Universal binary (arm64 + x86_64).
 
 ## Build
-
-Requirements: macOS 13+, Xcode Command Line Tools.
 
 ```bash
 cd native
@@ -38,23 +63,46 @@ cd native
 ./build.sh --dmg    # dist/Sweep-<version>.dmg
 ```
 
-The build produces a universal binary (arm64 + x86_64). Signing uses
-`CODESIGN_IDENTITY` when provided; otherwise an ad-hoc signature is applied.
+Requirements: macOS 13+, Xcode Command Line Tools. No third-party runtime dependencies. The app is a Swift/AppKit shell hosting a bundled WKWebView UI under `Contents/Resources/ui`.
 
-## Privacy
+## Architecture
 
-- Scans run on-device; nothing is uploaded.
-- Only file sizes and metadata are read; file contents are not inspected.
-- Cleanup history stays in `~/Library/Application Support/Sweep`.
-- No analytics or crash reporting.
+```
+Sweep.app
+├─ Swift shell (AppKit)     window, WKWebView, menu, update check
+├─ Engine (Swift)           scan, size, Trash, journal, settings, uninstall
+└─ UI (HTML/CSS/JS)         local bundle, no remote assets
+        ↕ window.sweep bridge (JSON)
+```
+
+Sizing uses batched `du -sk`; uninstall uses `FileManager.trashItem` with fallbacks; history is a JSON journal in Application Support.
+
+## Compatibility
+
+- macOS 13 Ventura and later (arm64 / x86_64)
+- Not a Mac App Store build (it uses unrestricted filesystem APIs by design)
+- Does not support sandboxed distribution
 
 ## Known limitations
 
-- The app is not notarized; first launch requires right-click → Open.
-- Some protected locations (Mail data, other apps' containers) require Full Disk Access.
-- Apps owned by `root` need an administrator prompt for removal.
-- A trimmed app that Sweep has never seen can only be shown by its Bundle ID.
+- Not notarized; Gatekeeper requires right-click → Open on first launch.
+- Apps protected by SIP cannot be removed.
+- Apps never seen by Sweep and already deleted can only be named by Bundle ID.
+- Localized in Chinese only (UI); repository documentation is English.
+- No automatic background updates.
+
+## Legal and trademarks
+
+- Sweep is an independent project. It is **not affiliated with, endorsed by, or sponsored by Apple Inc.**
+- macOS, Mac, Finder, Xcode, and related names are trademarks of Apple Inc., used only to describe compatibility.
+- Third-party product names are trademarks of their respective owners.
+- Rule definitions are based on public, documented filesystem conventions and are not derived from any proprietary code or leaked material.
+- No code from other cleaners is copied. Design inspirations are credited in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+## Contributing
+
+Issues and pull requests are welcome. Please read [SECURITY.md](SECURITY.md) before reporting a vulnerability. For legal or trademark concerns, open an issue with the `legal` label.
 
 ## License
 
-Apache-2.0. See [LICENSE](LICENSE).
+[Apache License 2.0](LICENSE). Distributed on an "AS IS" basis, without warranties or conditions of any kind.
