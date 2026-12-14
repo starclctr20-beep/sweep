@@ -2,7 +2,11 @@
 
 All notable changes to Sweep are documented here. The format follows Keep a Changelog; versions follow SemVer.
 
-## [1.5.0] - 2026-12-14
+## [1.5.1] - 2026-12-14
+### Fixed
+- Loading orb no longer jumps back to 0% and climbs again. Multiple concurrent `apps` requests were each resetting the counter; the loader now has a single in-flight guard, one animation timer, and a monotonic max, so it only goes up.
+
+ - 2026-12-14
 ### Added
 - Water-fill loading orb for `Reading applications`: rising liquid level, ripple surface and live percentage driven by the real app count, with a calm estimate if the bridge is slow.
 - Shimmer wave on scan progress bars so long scans feel alive instead of frozen.

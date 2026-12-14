@@ -93,7 +93,7 @@
     route: 'overview', boot: null, settings: null, scan: null, scanning: false,
     apps: null, app: null, detail: null, leftSel: new Set(), sel: new Set(),
     space: null, big: null, threshold: GB, bsel: new Set(), groups: null,
-    lsel: new Set(), live: 0, expanded: new Set(), setSection: 'scan', appPct: 0, appPhase: ''
+    lsel: new Set(), live: 0, expanded: new Set(), setSection: 'scan', appPct: 0, appPhase: '', appsLoading: false
   };
 
   const navItems = [
@@ -400,10 +400,18 @@
 
   // ---------- uninstall ----------
   async function ensureApps() {
-    if (S.apps) return;
-    S.appPct = 0; S.appPhase = '';
-    try { const r = await cmd('apps'); S.apps = r.apps || []; stopOrb(); }
-    catch (e) { toast(e.message); }
+    if (S.apps || S.appsLoading) return;
+    S.appsLoading = true;
+    try {
+      const r = await cmd('apps');
+      S.apps = r.apps || [];
+      stopOrb();
+    } catch (e) {
+      toast(e.message);
+      S.appPct = 0;
+    } finally {
+      S.appsLoading = false;
+    }
     render();
   }
   function orbPaint() {
@@ -428,7 +436,7 @@
   function uninstallView() {
     if (!S.apps) {
       startOrb();
-      setTimeout(ensureApps, 50);
+      if (!S.appsLoading) setTimeout(ensureApps, 50);
       return `<div class="empty orbload">
         <div class="orb">
           <div class="water" id="appWater" style="height:${Math.round((S.appPct || 0) * 100)}%"></div>
