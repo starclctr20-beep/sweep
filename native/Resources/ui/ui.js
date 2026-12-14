@@ -616,11 +616,12 @@
   const catColor = c => ({ app: '#4f46e5', system: '#0e9f6e', doc: '#b45309', media: '#3b82f6', other: '#9a9daa' }[c] || '#9a9daa');
 
   // ---------- big files ----------
-  async function ensureBig() {
+  async function ensureBig(force = false) {
+    if (!force && S.big) return;
     if (S.bigLoading) return;
     S.bigLoading = true;
     startLoad('bigfiles');
-    try { S.big = await cmd('bigFiles', { threshold: S.threshold }); } catch (e) { toast(e.message); }
+    try { S.big = await cmd('bigFiles', { threshold: MB * 100 }); } catch (e) { toast(e.message); }
     stopLoad(); S.bigLoading = false;
     render();
     if (S.big && !S.big.meta) {
@@ -679,7 +680,7 @@
   }
   function bigView() {
     if (!S.big) { if (!S.bigLoading) setTimeout(ensureBig, 50); return loadingView('正在查找大文件', '扫描用户目录，筛出超过阈值的文件…'); }
-    const all = (S.big.files || []).slice(0, 800);
+    const all = (S.big.files || []).slice(0, 800).filter(f => f.bytes >= S.threshold);
     const typeCount = new Map();
     all.forEach(f => { const t = bigType(f); const o = typeCount.get(t) || { n: 0, bytes: 0 }; o.n++; o.bytes += f.bytes; typeCount.set(t, o); });
     const types = Array.from(typeCount.entries()).sort((a, b) => b[1].bytes - a[1].bytes).slice(0, 8);
@@ -847,7 +848,7 @@
     if (t.dataset.cancelScan !== undefined) {
       await cmd('cancelScan'); toast('正在停止扫描'); return;
     }
-    if (t.dataset.th) { S.threshold = Number(t.dataset.th); S.big = null; S.bsel.clear(); return ensureBig(); }
+    if (t.dataset.th) { S.threshold = Number(t.dataset.th); S.bsel.clear(); render(); return; }
     if (t.dataset.setting) {
       const k = t.dataset.setting;
       const patch = {}; patch[k] = !(S.settings[k]);
