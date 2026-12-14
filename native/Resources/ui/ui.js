@@ -490,11 +490,12 @@
       <button class="btn primary" data-act="uninstall">卸载并清理残留</button>
       <button class="btn ghost" data-act="reveal" data-path="${esc(a.path)}">在 Finder 中显示</button>
       <button class="btn line" data-act="uninstall-app">仅移除应用</button>
+      <button class="btn ghost" data-act="protect-app">加入保护</button>
     </div>
     <div class="sect">
       <div class="sh"><b>将删除 ${ls.length + 1} 项</b><span>先移入废纸篓</span></div>
       <div class="leftrow"><span class="chk on" style="opacity:.45"></span><div class="rowtxt"><b>${esc(a.name)}.app</b><span>${esc(a.path)}</span></div><span class="bytes">${fmt(a.bytes)}</span></div>
-      ${ls.map(l => `<div class="leftrow"><span class="chk ${S.leftSel.has(l.path) ? 'on' : ''}" data-left="${esc(l.path)}"></span><div class="rowtxt"><b>${esc(l.label)} ${l.risk === 'caution' ? '<span class="tg caution">需确认</span>' : '<span class="tg safe">安全</span>'}</b><span>${esc(l.reason || '')} · ${esc(l.path)}</span></div><span class="bytes">${fmt(l.bytes)}</span></div>`).join('')}
+      ${ls.map(l => `<div class="leftrow ${l.protected ? 'prot' : ''}"><span class="chk ${!l.protected && S.leftSel.has(l.path) ? 'on' : ''}" ${l.protected ? '' : `data-left="${esc(l.path)}"`}></span><div class="rowtxt"><b>${esc(l.label)} ${l.protected ? '<span class="tg prot">受保护</span>' : l.risk === 'caution' ? '<span class="tg caution">需确认</span>' : '<span class="tg safe">安全</span>'}</b><span>${esc(l.reason || '')} · ${esc(l.path)}</span></div><span class="bytes">${fmt(l.bytes)}</span></div>`).join('')}
       <div class="sh" style="background:none;border-top:1px solid var(--line)"><span>已选 ${selected.length} 项残留</span><b>合计 ${fmt(a.bytes + selected.reduce((x, l) => x + l.bytes, 0))}</b></div>
     </div>
     <div class="note">云文档、账号与许可证不受影响；卸载后 30 天内可从「清理历史」恢复。</div>`;
@@ -506,7 +507,7 @@
     try {
       const r = await cmd('appDetail', { app: S.app });
       S.detail = r.leftovers || [];
-      S.detail.forEach(l => { if ((l.risk || 'safe') !== 'caution') S.leftSel.add(l.path); });
+      S.detail.forEach(l => { if (!l.protected && (l.risk || 'safe') !== 'caution') S.leftSel.add(l.path); });
     } catch (e) { toast(e.message); }
     render();
   }
@@ -732,6 +733,7 @@
             ${setRow('清理前显示确认清单', '逐项列出路径与大小，确认后才执行', `<span class="sw ${st.confirm ? 'on' : ''}" data-setting="confirm"></span>`)}
             ${setRow('卸载匹配强度', '严格：只按标识；增强：加名称与容器；深度：同 Team ID / 厂商推理（额外项默认不勾选）', `<div class="tiers">${[['strict','严格'],['enhanced','增强'],['deep','深度']].map(([k, l]) => `<span class="${(st.scanTier || 'enhanced') === k ? 'on' : ''}" data-tier="${k}">${l}</span>`).join('')}</div>`)}
             ${setRow('扫描范围', st.excluded?.length ? `已排除 ${st.excluded.length} 个目录` : '~/Library · /Applications · ~/Downloads', `<span class="tag g">本机</span>`)}
+            ${setRow('Spotlight 证据（深度匹配）', '用 Spotlight 名称关联补充候选，一律标记为需确认，不会自动勾选', `<span class="sw ${st.spotlightEvidence !== false ? 'on' : ''}" data-setting="spotlightEvidence"></span>`)}
           ` : ''}
           ${S.setSection === 'safe' ? `
             <div class="group-t">安全与撤销</div>
@@ -744,6 +746,11 @@
             ${(st.excluded || []).map(p => `<div class="pathrow"><span>${esc(p)}</span><span class="x" data-remove-ex="${esc(p)}">移除</span></div>`).join('') || '<div class="note" style="padding:8px 12px">还没有排除目录。项目目录、虚拟机镜像建议加进来。</div>'}
             <div style="padding:10px 12px"><button class="btn line" data-act="add-exclude">+ 添加目录</button></div>
             <div class="note" style="padding:0 12px 10px">排除目录优先级高于任何规则；系统保护目录不可添加。</div>
+            <div class="group-t">保护列表（永不清理）</div>
+            ${(st.protectedPaths || []).map(p => `<div class="pathrow"><span>${esc(p)}</span><span class="x" data-unprotect="${esc(p)}">移除</span></div>`).join('') || '<div class="note" style="padding:8px 12px">还没有受保护的目录。</div>'}
+            <div style="padding:10px 12px"><button class="btn line" data-act="add-protect">+ 保护目录</button></div>
+            ${(st.protectedBundles || []).map(b => `<div class="pathrow"><span>${esc(b)}</span><span class="x" data-unbundle="${esc(b)}">移除</span></div>`).join('') || '<div class="note" style="padding:8px 12px">还没有受保护的应用。</div>'}
+            <div class="note" style="padding:0 12px 10px">受保护的应用、Bundle ID 或目录不会出现在卸载/清理结果里；可随时移除保护。</div>
           ` : ''}
           ${S.setSection === 'about' ? `
             <div class="group-t">关于</div>
@@ -940,6 +947,16 @@
         if (r && r.path) { const s = await cmd('settings', { patch: { addExcluded: r.path } }); S.settings = s.settings; render(); }
         break;
       }
+      case 'add-protect': {
+        const r = await cmd('pickFolder');
+        if (r && r.path) { const s2 = await cmd('settings', { patch: { addProtectedPath: r.path } }); S.settings = s2.settings; render(); }
+        break;
+      }
+      case 'protect-app': {
+        if (!S.app) return;
+        const s2 = await cmd('settings', { patch: { addProtectedBundle: S.app.bundleId } });
+        S.settings = s2.settings; S.app = null; S.detail = null; S.apps = null; toast('已加入保护列表'); render(); break;
+      }
       case 'privacy': cmd('openPrivacy'); break;
       case 'refresh': startScan(); break;
       case 'rescan': startScan(); break;
@@ -1011,7 +1028,7 @@
       ],
       disk: { total: 512*GB, used: 318.6*GB, free: 193.4*GB }
     };
-    const settings = { autoScan: true, confirm: true, undoDays: 30, excluded: ['~/Projects/客户项目','~/VirtualMachines'], threshold: GB, version:'1.0.0' };
+    const settings = { autoScan: true, confirm: true, undoDays: 30, excluded: ['~/Projects/客户项目','~/VirtualMachines'], threshold: GB, version:'1.0.0', protectedPaths: ['~/Documents/重要项目'], protectedBundles: ['com.microsoft.Word'], spotlightEvidence: true };
     return new Promise((res, rej) => {
       if (name === 'bootstrap') return res({ settings, disk: { total:512*GB, used:318.6*GB, free:193.4*GB }, permission: true, home:'/Users/me' });
       if (name === 'scan') {
@@ -1032,6 +1049,10 @@
         Object.assign(settings, args.patch || {});
         if (args.patch?.addExcluded) settings.excluded.push(args.patch.addExcluded);
         if (args.patch?.removeExcluded) settings.excluded = settings.excluded.filter(x => x !== args.patch.removeExcluded);
+        if (args.patch?.addProtectedPath) settings.protectedPaths.push(args.patch.addProtectedPath);
+        if (args.patch?.removeProtectedPath) settings.protectedPaths = settings.protectedPaths.filter(x => x !== args.patch.removeProtectedPath);
+        if (args.patch?.addProtectedBundle) settings.protectedBundles.push(args.patch.addProtectedBundle);
+        if (args.patch?.removeProtectedBundle) settings.protectedBundles = settings.protectedBundles.filter(x => x !== args.patch.removeProtectedBundle);
         return res({ settings, disk: { total:512*GB, used:318.6*GB, free:193.4*GB } });
       }
       if (name === 'pickFolder') return res({ path:'~/Projects/客户项目' });

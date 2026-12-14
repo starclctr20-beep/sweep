@@ -11,11 +11,11 @@ A native macOS cleaner and uninstaller. Local-only: no account, no telemetry, no
 | Area | Behavior |
 | --- | --- |
 | Smart clean | Scans caches, developer artifacts, installers, browser data, logs, mail attachments. Every removal is a move to the Trash. |
-| Uninstall | Drag an `.app` into the window or pick it from the list. Stops the app and bundled helpers, matches leftovers with Strict / Enhanced / Deep tiers (bundle ID, application groups, Team ID, vendor heuristics), moves everything to the Trash, writes an undo journal. |
+| Uninstall | Drag an `.app` into the window or pick it from the list. Stops the app and bundled helpers, matches leftovers with Strict / Enhanced / Deep tiers (bundle ID, application groups, Team ID, vendor heuristics, optional Spotlight evidence), moves everything to the Trash, writes an undo journal. |
 | Leftovers | Finds data left by apps removed outside Sweep: Containers, Group Containers, Preferences, LaunchAgents, Logs, Saved State, WebKit, Cookies. |
 | Space | Folder treemap based on real `du` sizes, with drill-down. |
 | Large files | Threshold filter, automatic type classification, type filters, multi-select, bulk Trash. |
-| Settings | Scan policy, confirmation, exclusions, history retention, update check. |
+| Settings | Scan policy, confirmation, exclusions, **protection list**, Spotlight evidence toggle, history retention, update check. |
 
 Design references live in [docs/DESIGN.md](docs/DESIGN.md) (Chinese). Release notes follow [CHANGELOG.md](CHANGELOG.md).
 
@@ -27,9 +27,10 @@ Sweep is built around reversible operations, not privileged deletion.
 2. **Undo window.** Uninstall records a journal and keeps a 30-day undo window.
 3. **Confirmation.** Deletions require an explicit confirmation that lists paths and sizes.
 4. **No content reads.** Sizes and metadata only (`du`, `stat`, bundle metadata). File contents are never parsed.
-5. **Protected paths.** System locations and the running app are excluded; Apple system apps are hidden by default.
-6. **Privilege only when required.** Apps owned by `root` (for example, some installers) require an administrator prompt; normal apps are removed as the current user.
-7. **No silent escalation.** If authorization is cancelled or denied, Sweep reports the failure instead of retrying in the background.
+5. **Protection list.** User-protected apps, Bundle IDs and folders are excluded from cleanup, uninstall candidates and uninstall actions; protected leftovers are shown but cannot be selected.
+6. **System paths.** System locations and the running app are excluded; Apple system apps are hidden by default.
+7. **Privilege only when required.** Apps owned by `root` (for example, some installers) require an administrator prompt; normal apps are removed as the current user.
+8. **No silent escalation.** If authorization is cancelled or denied, Sweep reports the failure instead of retrying in the background.
 
 ## Permissions
 

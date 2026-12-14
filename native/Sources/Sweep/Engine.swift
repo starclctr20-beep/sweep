@@ -8,6 +8,9 @@ struct Settings: Codable {
     var excluded: [String] = []
     var threshold: Int64 = 1_073_741_824
     var scanTier = "enhanced"
+    var protectedPaths: [String] = []
+    var protectedBundles: [String] = []
+    var spotlightEvidence = true
 
     init() {}
 
@@ -19,6 +22,9 @@ struct Settings: Codable {
         excluded = try c.decodeIfPresent([String].self, forKey: .excluded) ?? []
         threshold = try c.decodeIfPresent(Int64.self, forKey: .threshold) ?? 1_073_741_824
         scanTier = try c.decodeIfPresent(String.self, forKey: .scanTier) ?? "enhanced"
+        protectedPaths = try c.decodeIfPresent([String].self, forKey: .protectedPaths) ?? []
+        protectedBundles = try c.decodeIfPresent([String].self, forKey: .protectedBundles) ?? []
+        spotlightEvidence = try c.decodeIfPresent(Bool.self, forKey: .spotlightEvidence) ?? true
     }
 }
 
@@ -102,7 +108,10 @@ final class Engine {
     // MARK: - persistence
 
     private func saveConfig() {
-        if let d = try? JSONEncoder().encode(settings) { try? d.write(to: configURL) }
+        do {
+            let d = try JSONSerialization.data(withJSONObject: settingsDict(), options: [])
+            try d.write(to: configURL)
+        } catch { NSLog("sweep config save failed: %@", String(describing: error)) }
     }
 
     private func saveJournal() {
@@ -123,6 +132,19 @@ final class Engine {
         if let v = patch["removeExcluded"] as? String {
             settings.excluded.removeAll { $0 == v }
         }
+        if let v = patch["addProtectedPath"] as? String, !v.isEmpty, !settings.protectedPaths.contains(v) {
+            settings.protectedPaths.append(v)
+        }
+        if let v = patch["removeProtectedPath"] as? String {
+            settings.protectedPaths.removeAll { $0 == v }
+        }
+        if let v = patch["addProtectedBundle"] as? String, !v.isEmpty, !settings.protectedBundles.contains(v) {
+            settings.protectedBundles.append(v)
+        }
+        if let v = patch["removeProtectedBundle"] as? String {
+            settings.protectedBundles.removeAll { $0 == v }
+        }
+        if let v = patch["spotlightEvidence"] as? Bool { settings.spotlightEvidence = v }
         saveConfig()
         return settingsDict()
     }
@@ -130,7 +152,9 @@ final class Engine {
     func settingsDict() -> [String: Any] {
         return ["autoScan": settings.autoScan, "confirm": settings.confirm,
                 "undoDays": settings.undoDays, "excluded": settings.excluded,
-                "threshold": settings.threshold, "scanTier": settings.scanTier, "version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"]
+                "threshold": settings.threshold, "scanTier": settings.scanTier,
+                "protectedPaths": settings.protectedPaths, "protectedBundles": settings.protectedBundles,
+                "spotlightEvidence": settings.spotlightEvidence, "version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"]
     }
 
     // MARK: - disk / permission
@@ -165,6 +189,33 @@ final class Engine {
         return !saw
     }
 
+
+    // MARK: - protection
+
+    private func expandPath(_ p: String) -> String {
+        (p as NSString).expandingTildeInPath
+    }
+
+    func isProtectedPath(_ p: String) -> Bool {
+        let target = expandPath(p)
+        for raw in settings.protectedPaths {
+            let base = expandPath(raw).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            if base.isEmpty { continue }
+            let prefix = "/" + base
+            if target == prefix || target.hasPrefix(prefix + "/") { return true }
+        }
+        return false
+    }
+
+    func isProtectedBundle(_ bid: String) -> Bool {
+        let b = bid.lowercased()
+        return settings.protectedBundles.contains { $0.lowercased() == b }
+    }
+
+    func pathHitsProtectedBundle(_ path: String) -> Bool {
+        let lower = path.lowercased()
+        return settings.protectedBundles.contains { !$0.isEmpty && lower.contains($0.lowercased()) }
+    }
 
     // MARK: update check
 
@@ -432,7 +483,7 @@ final class Engine {
         return out
     }
 
-    private func targets(for spec: CategorySpec) -> [URL] {
+    private func allTargets(for spec: CategorySpec) -> [URL] {
         switch spec.kind {
         case "files": return fileTargets(spec)
         case "logs": return logTargets(spec)
@@ -450,6 +501,10 @@ final class Engine {
             }
             return out
         }
+    }
+
+    private func targets(for spec: CategorySpec) -> [URL] {
+        allTargets(for: spec).filter { !isProtectedPath($0.path) && !pathHitsProtectedBundle($0.path) }
     }
 
     private func measure(_ spec: CategorySpec, cancel: CancelToken, progress: (String, Int64) -> Void) -> (Int64, Int) {
@@ -543,6 +598,10 @@ final class Engine {
         var freed: Int64 = 0
         var errors: [String] = []
         for p in paths {
+            if isProtectedPath(p) || pathHitsProtectedBundle(p) {
+                errors.append("受保护：\(p)")
+                continue
+            }
             guard allowedTarget(p) else { errors.append(p); continue }
             guard !isExcluded(p), fm.fileExists(atPath: p) else { errors.append(p); continue }
             let b = sizeKB(p)
@@ -627,6 +686,7 @@ final class Engine {
                 seen.insert(u.path)
                 guard let b = Bundle(url: u), let bid = b.bundleIdentifier else { continue }
                 if bid == "com.sweep.app" || bid.lowercased().hasPrefix("com.apple.") { continue }
+                if isProtectedBundle(bid) || isProtectedPath(u.path) { continue }
                 progress(["phase": "读取应用", "path": u.lastPathComponent, "index": i, "count": apps.count])
                 let name = (b.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
                     ?? (b.object(forInfoDictionaryKey: "CFBundleName") as? String)
@@ -743,7 +803,11 @@ final class Engine {
             let b = sizeKB(p)
             if b <= 0 { return }
             seen.insert(p)
-            out.append(["label": root, "path": p, "bytes": b, "kind": root, "risk": risk, "reason": reason])
+            let prot = isProtectedPath(p) || pathHitsProtectedBundle(p)
+            out.append(["label": root, "path": p, "bytes": b, "kind": root,
+                        "risk": prot ? "protected" : risk,
+                        "reason": prot ? "在保护列表中" : reason,
+                        "protected": prot])
         }
 
         // entitlement-declared app groups are high confidence
@@ -765,10 +829,48 @@ final class Engine {
                 }
             }
         }
+        if settings.scanTier == "deep" && settings.spotlightEvidence {
+            let tokens = [app["name"] as? String ?? ""].filter { $0.count >= 5 }
+            for p in spotlightPaths(tokens: tokens, exclude: seen) {
+                if seen.contains(p) { continue }
+                let b = sizeKB(p)
+                if b <= 0 { continue }
+                seen.insert(p)
+                let prot = isProtectedPath(p) || pathHitsProtectedBundle(p)
+                out.append(["label": "Spotlight", "path": p, "bytes": b, "kind": "Spotlight",
+                            "risk": prot ? "protected" : "caution",
+                            "reason": prot ? "在保护列表中" : "Spotlight 名称关联（需确认）",
+                            "protected": prot])
+            }
+        }
         return out.sorted { ($0["bytes"] as? Int64 ?? 0) > ($1["bytes"] as? Int64 ?? 0) }
     }
 
+    private func spotlightPaths(tokens: [String], exclude: Set<String>) -> [String] {
+        var found: [String] = []
+        for token in tokens.filter({ $0.count >= 5 }).prefix(1) {
+            let safe = token.replacingOccurrences(of: "\"", with: " ").trimmingCharacters(in: .whitespaces)
+            if safe.isEmpty { continue }
+            let query = "kMDItemFSName == \"*\(safe)*\"c"
+            let r = runTool("/usr/bin/mdfind", ["-onlyin", home.path + "/Library", query])
+            for line in r.out.split(separator: "\n").prefix(30) {
+                let p = String(line)
+                if p.contains("/Library/Containers/") || p.contains("/Library/Group Containers/") { continue }
+                if p.contains("/Library/Logs/") || p.contains("/Library/Caches/") { continue }
+                if !p.hasPrefix(home.path) || exclude.contains(p) || isExcluded(p) { continue }
+                if !fm.fileExists(atPath: p) { continue }
+                found.append(p)
+                if found.count >= 6 { return found }
+            }
+        }
+        return found
+    }
+
     func uninstall(app: [String: Any], leftovers: [String]) -> [String: Any] {
+        let appBid = (app["bundleId"] as? String) ?? ""
+        if isProtectedBundle(appBid) || isProtectedPath(app["path"] as? String ?? "") {
+            return ["freed": 0, "count": 0, "errors": ["该应用在保护列表中，先移除保护再卸载"]]
+        }
         if let bid = (app["bundleId"] as? String)?.lowercased(), let nm = app["name"] as? String, !nm.isEmpty {
             loadLSNameCache(); lsNameCache[bid] = nm; saveNameCache()
         }
@@ -806,6 +908,10 @@ final class Engine {
         var paths = leftovers
         if let p = app["path"] as? String { paths.insert(p, at: 0) }
         for p in paths {
+            if isProtectedPath(p) || pathHitsProtectedBundle(p) {
+                errors.append("受保护：\(p)")
+                continue
+            }
             guard allowedTarget(p) else { errors.append(p); continue }
             guard fm.fileExists(atPath: p) else { continue }
             let b = sizeKB(p)
