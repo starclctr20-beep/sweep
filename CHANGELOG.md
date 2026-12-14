@@ -2,7 +2,18 @@
 
 All notable changes to Sweep are documented here. The format follows Keep a Changelog; versions follow SemVer.
 
-## [1.3.0] - 2026-12-14
+## [1.4.0] - 2026-12-14
+### Added
+- Drag-and-drop uninstall: drop any `.app` on the window to open its review sheet.
+- Uninstall matching tiers: **Strict** (identifier only), **Enhanced** (identifier + name + containers), **Deep** (application groups, Team ID containers and vendor heuristics; extra hits marked **needs confirmation** and unchecked by default).
+- Entitlement-derived application group discovery via `codesign` (e.g. `UBF8T346G9.Office`) and Team ID evidence.
+- Apple system apps are hidden from the uninstall list; third-party apps only.
+
+### Changed
+- Leftover rows now show why they matched and whether they are safe or need confirmation.
+- `THIRD_PARTY_NOTICES.md` records AppCleaner as behavior-only inspiration (no code used) alongside the existing PureMac MIT reference.
+
+ - 2026-12-14
 ### Added
 - Native Quick Look preview for large files (space bar or eye button), using `QLPreviewPanel`.
 - Row actions: preview, reveal in Finder, open with default app.

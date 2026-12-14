@@ -1,5 +1,36 @@
 import AppKit
 import WebKit
+
+final class DropWebView: WKWebView {
+    override init(frame: NSRect, configuration: WKWebViewConfiguration) {
+        super.init(frame: frame, configuration: configuration)
+        registerForDraggedTypes([.fileURL])
+    }
+    required init?(coder: NSCoder) { super.init(coder: coder); registerForDraggedTypes([.fileURL]) }
+    private func droppedApp(_ info: NSDraggingInfo) -> String? {
+        let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        guard let u = urls.first, u.pathExtension.lowercased() == "app" else { return nil }
+        return u.path
+    }
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        guard droppedApp(sender) != nil else { return [] }
+        evaluateJavaScript("window.SweepDragState && SweepDragState(true);", completionHandler: nil)
+        return .copy
+    }
+    override func draggingExited(_ sender: NSDraggingInfo?) {
+        evaluateJavaScript("window.SweepDragState && SweepDragState(false);", completionHandler: nil)
+    }
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        guard let path = droppedApp(sender) else { return false }
+        evaluateJavaScript("window.SweepDragState && SweepDragState(false);", completionHandler: nil)
+        evaluateJavaScript("window.SweepDrop && SweepDrop(\(jsString(path)));", completionHandler: nil)
+        return true
+    }
+    private func jsString(_ s: String) -> String {
+        let d = try? JSONEncoder().encode(s)
+        return d.flatMap { String(data: $0, encoding: .utf8) } ?? "\"\""
+    }
+}
 import Quartz
 
 final class Bridge: NSObject, WKScriptMessageHandler {
@@ -46,6 +77,9 @@ final class Bridge: NSObject, WKScriptMessageHandler {
         case "appDetail":
             let app = args["app"] as? [String: Any] ?? [:]
             queue.async { self.replyOnMain(id, ["leftovers": self.engine.leftoverCandidates(for: app)]) }
+        case "appAtPath":
+            let p = args["path"] as? String ?? ""
+            queue.async { self.replyOnMain(id, ["app": self.engine.appInfo(path: p) ?? [:]]) }
         case "running":
             let app = args["app"] as? [String: Any] ?? [:]
             queue.async { self.replyOnMain(id, self.engine.runningInfo(app: app)) }
@@ -171,7 +205,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         config.userContentController.add(bridge, name: "sweep")
         config.websiteDataStore = .nonPersistent()
 
-        webView = WKWebView(frame: .zero, configuration: config)
+        webView = DropWebView(frame: .zero, configuration: config)
         webView.setValue(false, forKey: "drawsBackground")
         webView.navigationDelegate = self
         bridge.webView = webView

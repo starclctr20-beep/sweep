@@ -11,7 +11,7 @@ A native macOS cleaner and uninstaller. Local-only: no account, no telemetry, no
 | Area | Behavior |
 | --- | --- |
 | Smart clean | Scans caches, developer artifacts, installers, browser data, logs, mail attachments. Every removal is a move to the Trash. |
-| Uninstall | Stops the app and its bundled helpers, moves the bundle and matched leftovers to the Trash, writes an undo journal. |
+| Uninstall | Drag an `.app` into the window or pick it from the list. Stops the app and bundled helpers, matches leftovers with Strict / Enhanced / Deep tiers (bundle ID, application groups, Team ID, vendor heuristics), moves everything to the Trash, writes an undo journal. |
 | Leftovers | Finds data left by apps removed outside Sweep: Containers, Group Containers, Preferences, LaunchAgents, Logs, Saved State, WebKit, Cookies. |
 | Space | Folder treemap based on real `du` sizes, with drill-down. |
 | Large files | Threshold filter, automatic type classification, type filters, multi-select, bulk Trash. |

@@ -7,6 +7,19 @@ struct Settings: Codable {
     var undoDays = 30
     var excluded: [String] = []
     var threshold: Int64 = 1_073_741_824
+    var scanTier = "enhanced"
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        autoScan = try c.decodeIfPresent(Bool.self, forKey: .autoScan) ?? true
+        confirm = try c.decodeIfPresent(Bool.self, forKey: .confirm) ?? true
+        undoDays = try c.decodeIfPresent(Int.self, forKey: .undoDays) ?? 30
+        excluded = try c.decodeIfPresent([String].self, forKey: .excluded) ?? []
+        threshold = try c.decodeIfPresent(Int64.self, forKey: .threshold) ?? 1_073_741_824
+        scanTier = try c.decodeIfPresent(String.self, forKey: .scanTier) ?? "enhanced"
+    }
 }
 
 struct JournalItem: Codable {
@@ -103,6 +116,7 @@ final class Engine {
         if let v = patch["undoDays"] as? Int { settings.undoDays = max(1, min(90, v)) }
         if let v = patch["threshold"] as? Int64 { settings.threshold = v }
         if let v = patch["threshold"] as? Int { settings.threshold = Int64(v) }
+        if let v = patch["scanTier"] as? String, ["strict", "enhanced", "deep"].contains(v) { settings.scanTier = v }
         if let v = patch["addExcluded"] as? String, !v.isEmpty, !settings.excluded.contains(v) {
             settings.excluded.append(v)
         }
@@ -116,7 +130,7 @@ final class Engine {
     func settingsDict() -> [String: Any] {
         return ["autoScan": settings.autoScan, "confirm": settings.confirm,
                 "undoDays": settings.undoDays, "excluded": settings.excluded,
-                "threshold": settings.threshold, "version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"]
+                "threshold": settings.threshold, "scanTier": settings.scanTier, "version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"]
     }
 
     // MARK: - disk / permission
@@ -612,7 +626,7 @@ final class Engine {
                 if seen.contains(u.path) { continue }
                 seen.insert(u.path)
                 guard let b = Bundle(url: u), let bid = b.bundleIdentifier else { continue }
-                if bid == "com.sweep.app" { continue }
+                if bid == "com.sweep.app" || bid.lowercased().hasPrefix("com.apple.") { continue }
                 progress(["phase": "读取应用", "path": u.lastPathComponent, "index": i, "count": apps.count])
                 let name = (b.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
                     ?? (b.object(forInfoDictionaryKey: "CFBundleName") as? String)
@@ -643,24 +657,112 @@ final class Engine {
         try? d.write(to: lsCacheURL)
     }
 
+    private func runTool(_ path: String, _ args: [String]) -> (out: String, err: String) {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: path)
+        p.arguments = args
+        let o = Pipe(), e = Pipe()
+        p.standardOutput = o; p.standardError = e
+        do { try p.run() } catch { return ("", "") }
+        let od = o.fileHandleForReading.readDataToEndOfFile()
+        let ed = e.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        return (String(decoding: od, as: UTF8.self), String(decoding: ed, as: UTF8.self))
+    }
+
+    private func signingInfo(appPath: String) -> (team: String?, groups: [String]) {
+        let info = runTool("/usr/bin/codesign", ["-dv", "--verbose=4", appPath])
+        var team: String?
+        for line in info.err.split(separator: "\n") where line.hasPrefix("TeamIdentifier=") {
+            let t = String(line.dropFirst("TeamIdentifier=".count))
+            if t != "not set" { team = t }
+        }
+        let ent = runTool("/usr/bin/codesign", ["-d", "--entitlements", ":-", appPath])
+        var groups: [String] = []
+        if let data = ent.out.data(using: .utf8),
+           let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any] {
+            groups = (plist["com.apple.security.application-groups"] as? [String]) ?? []
+            if let appId = plist["application-identifier"] as? String, let dot = appId.firstIndex(of: ".") {
+                let g = String(appId[appId.index(after: dot)...])
+                if !g.isEmpty && !groups.contains(g) { groups.append(g) }
+            }
+        }
+        return (team, groups)
+    }
+
+    private func vendorToken(bundleId: String, name: String) -> String? {
+        var parts = bundleId.lowercased().split(separator: ".").map(String.init)
+        parts.removeAll { ["com", "org", "net", "io", "co", "me", "cn"].contains($0) }
+        if let first = parts.first, first.count >= 4, first != "apple" { return first }
+        let n = normalize(name)
+        return n.count >= 5 ? n : nil
+    }
+
+    func appInfo(path: String) -> [String: Any]? {
+        let u = URL(fileURLWithPath: path)
+        guard u.pathExtension.lowercased() == "app", let b = Bundle(url: u), let raw = b.bundleIdentifier else { return nil }
+        let name = (b.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
+            ?? (b.object(forInfoDictionaryKey: "CFBundleName") as? String)
+            ?? u.deletingPathExtension().lastPathComponent
+        let ver = (b.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? ""
+        let used = (try? u.resourceValues(forKeys: [.contentAccessDateKey]))?.contentAccessDate
+        return ["path": u.path, "name": name, "bundleId": raw, "version": ver,
+                "bytes": sizeKB(u.path), "lastUsed": used.map { Int($0.timeIntervalSince1970) } ?? 0,
+                "icon": appIconData(u.path)]
+    }
+
     func leftoverCandidates(for app: [String: Any]) -> [[String: Any]] {
         let bid = (app["bundleId"] as? String ?? "").lowercased()
         let nameKey = normalize(app["name"] as? String ?? "")
+        let appPath = (app["path"] as? String) ?? ""
         guard !bid.isEmpty else { return [] }
+        let tier = settings.scanTier
+        let signing = appPath.isEmpty ? (nil, []) : signingInfo(appPath: appPath)
+        let vendor = vendorToken(bundleId: bid, name: app["name"] as? String ?? "")
         let lib = home.appendingPathComponent("Library").path
         let roots = ["Application Support", "Caches", "Containers", "Group Containers", "Preferences",
                      "LaunchAgents", "Logs", "Saved Application State", "HTTPStorages", "WebKit", "Cookies"]
         var out: [[String: Any]] = []
+        var seen = Set<String>()
+
+        func matched(_ n: String) -> (Bool, String, String) {
+            let lower = n.lowercased()
+            let normalized = normalize(n)
+            if lower == bid || lower.hasPrefix(bid + ".") || (!nameKey.isEmpty && (normalized == nameKey || normalized.hasPrefix(nameKey))) {
+                return (true, "safe", "匹配应用标识")
+            }
+            if tier == "strict" { return (false, "", "") }
+            if lower.contains(bid) || (!nameKey.isEmpty && nameKey.count > 3 && normalized.contains(nameKey)) {
+                return (true, "safe", "匹配标识或名称")
+            }
+            return (false, "", "")
+        }
+
+        func add(_ root: String, _ p: String, _ risk: String, _ reason: String) {
+            if isExcluded(p) || seen.contains(p) || !fm.fileExists(atPath: p) { return }
+            let b = sizeKB(p)
+            if b <= 0 { return }
+            seen.insert(p)
+            out.append(["label": root, "path": p, "bytes": b, "kind": root, "risk": risk, "reason": reason])
+        }
+
+        // entitlement-declared app groups are high confidence
+        for g in signing.1 {
+            add("Group Containers", lib + "/Group Containers/" + g, "safe", "应用组 entitlement")
+        }
+
         for root in roots {
             let path = lib + "/" + root
             guard let items = try? fm.contentsOfDirectory(atPath: path) else { continue }
             for n in items {
-                let lower = n.lowercased()
-                let hit = lower.contains(bid) || (!nameKey.isEmpty && nameKey.count > 3 && normalize(n).contains(nameKey))
-                if !hit || isExcluded(path + "/" + n) { continue }
-                let b = sizeKB(path + "/" + n)
-                if b <= 0 { continue }
-                out.append(["label": root, "path": path + "/" + n, "bytes": b, "kind": root])
+                let hit = matched(n)
+                if hit.0 { add(root, path + "/" + n, hit.1, hit.2); continue }
+                guard tier == "deep" else { continue }
+                if root == "Group Containers", let team = signing.0, n.lowercased().hasPrefix(team.lowercased() + ".") {
+                    add(root, path + "/" + n, "caution", "同 Team ID 的容器")
+                } else if root == "Application Support", let v = vendor, v.count >= 4, normalize(n).contains(v) {
+                    add(root, path + "/" + n, "caution", "同厂商名称")
+                }
             }
         }
         return out.sorted { ($0["bytes"] as? Int64 ?? 0) > ($1["bytes"] as? Int64 ?? 0) }

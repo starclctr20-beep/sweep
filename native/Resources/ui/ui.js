@@ -442,7 +442,7 @@
     <div class="sect">
       <div class="sh"><b>将删除 ${ls.length + 1} 项</b><span>先移入废纸篓</span></div>
       <div class="leftrow"><span class="chk on" style="opacity:.45"></span><div class="rowtxt"><b>${esc(a.name)}.app</b><span>${esc(a.path)}</span></div><span class="bytes">${fmt(a.bytes)}</span></div>
-      ${ls.map(l => `<div class="leftrow"><span class="chk ${S.leftSel.has(l.path) ? 'on' : ''}" data-left="${esc(l.path)}"></span><div class="rowtxt"><b>${esc(l.label)}</b><span>${esc(l.path)}</span></div><span class="bytes">${fmt(l.bytes)}</span></div>`).join('')}
+      ${ls.map(l => `<div class="leftrow"><span class="chk ${S.leftSel.has(l.path) ? 'on' : ''}" data-left="${esc(l.path)}"></span><div class="rowtxt"><b>${esc(l.label)} ${l.risk === 'caution' ? '<span class="tg caution">需确认</span>' : '<span class="tg safe">安全</span>'}</b><span>${esc(l.reason || '')} · ${esc(l.path)}</span></div><span class="bytes">${fmt(l.bytes)}</span></div>`).join('')}
       <div class="sh" style="background:none;border-top:1px solid var(--line)"><span>已选 ${selected.length} 项残留</span><b>合计 ${fmt(a.bytes + selected.reduce((x, l) => x + l.bytes, 0))}</b></div>
     </div>
     <div class="note">云文档、账号与许可证不受影响；卸载后 30 天内可从「清理历史」恢复。</div>`;
@@ -454,7 +454,7 @@
     try {
       const r = await cmd('appDetail', { app: S.app });
       S.detail = r.leftovers || [];
-      S.detail.forEach(l => S.leftSel.add(l.path));
+      S.detail.forEach(l => { if ((l.risk || 'safe') !== 'caution') S.leftSel.add(l.path); });
     } catch (e) { toast(e.message); }
     render();
   }
@@ -673,6 +673,7 @@
             <div class="group-t">扫描</div>
             ${setRow('启动时自动扫描', '打开 App 先跑一遍，结果只在本机', `<span class="sw ${st.autoScan ? 'on' : ''}" data-setting="autoScan"></span>`)}
             ${setRow('清理前显示确认清单', '逐项列出路径与大小，确认后才执行', `<span class="sw ${st.confirm ? 'on' : ''}" data-setting="confirm"></span>`)}
+            ${setRow('卸载匹配强度', '严格：只按标识；增强：加名称与容器；深度：同 Team ID / 厂商推理（额外项默认不勾选）', `<div class="tiers">${[['strict','严格'],['enhanced','增强'],['deep','深度']].map(([k, l]) => `<span class="${(st.scanTier || 'enhanced') === k ? 'on' : ''}" data-tier="${k}">${l}</span>`).join('')}</div>`)}
             ${setRow('扫描范围', st.excluded?.length ? `已排除 ${st.excluded.length} 个目录` : '~/Library · /Applications · ~/Downloads', `<span class="tag g">本机</span>`)}
           ` : ''}
           ${S.setSection === 'safe' ? `
@@ -724,7 +725,7 @@
 
   // ---------- events ----------
   document.addEventListener('click', async e => {
-    const t = e.target.closest('[data-route],[data-toggle-cat],[data-goto-clean],[data-act],[data-app],[data-left],[data-group],[data-bsel],[data-lsel],[data-th],[data-btype],[data-prow],[data-quick],[data-reveal],[data-openfile],[data-setting],[data-step],[data-setsec],[data-remove-ex],[data-undo],[data-close-overlay],[data-cancel-scan],[data-check-update]');
+    const t = e.target.closest('[data-route],[data-toggle-cat],[data-goto-clean],[data-act],[data-app],[data-left],[data-group],[data-bsel],[data-lsel],[data-th],[data-btype],[data-prow],[data-quick],[data-reveal],[data-openfile],[data-setting],[data-step],[data-setsec],[data-remove-ex],[data-undo],[data-close-overlay],[data-cancel-scan],[data-check-update],[data-tier]');
     if (!t) return;
     if (t.dataset.route) return go(t.dataset.route);
     if (t.dataset.checkUpdate !== undefined) {
@@ -803,6 +804,11 @@
       const r = await cmd('settings', { patch: { undoDays: v } }); S.settings = r.settings; return render();
     }
     if (t.dataset.setsec) { S.setSection = t.dataset.setsec; return render(); }
+    if (t.dataset.tier) {
+      try { const r = await cmd('settings', { patch: { scanTier: t.dataset.tier } }); S.settings = r.settings; S.detail = null; if (S.app) { const p = S.app.path; S.app = null; selectApp(p); } }
+      catch (e) { toast(e.message); }
+      return render();
+    }
     if (t.dataset.removeEx) {
       const r = await cmd('settings', { patch: { removeExcluded: t.dataset.removeEx } }); S.settings = r.settings; return render();
     }
@@ -976,6 +982,20 @@
       return res({});
     });
   }
+
+  window.SweepDragState = function (on) {
+    const el = document.getElementById('drop');
+    if (el) el.classList.toggle('hidden', !on);
+  };
+  window.SweepDrop = async function (path) {
+    try {
+      const r = await cmd('appAtPath', { path });
+      if (!r || !r.app || !r.app.path) { toast('这不是一个可识别的 App'); return; }
+      S.route = 'uninstall'; S.apps = [r.app]; S.app = null; S.detail = null; S.leftSel.clear();
+      await selectApp(r.app.path);
+      S.apps = null; ensureApps();
+    } catch (e) { toast('读取失败：' + e.message); }
+  };
 
   document.addEventListener('keydown', e => {
     if (e.code === 'Space' && S.route === 'bigfiles' && S.previewPath && !e.metaKey && !e.ctrlKey) {

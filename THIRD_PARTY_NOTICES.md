@@ -9,7 +9,8 @@ The projects below were reviewed for public behavior, UX patterns, and filesyste
 | Project | License (upstream) | What was referenced |
 | --- | --- | --- |
 | [tw93/Mole](https://github.com/tw93/Mole) | GPL-3.0 | Rule-file schema (id/version/glob/risk/guard/restore), dry-run UX, allowlist and JSONL operation log concepts |
-| [momenbasel/PureMac](https://github.com/momenbasel/PureMac) | MIT (per upstream docs at review time) | "10-level" leftover matching, evidence-based confidence, `CleaningEngine` allowlist and symlink-guard concepts |
+| [momenbasel/PureMac](https://github.com/momenbasel/PureMac) | MIT (per upstream docs at review time) | "10-level" leftover matching, sensitivity tiers, Team ID / entitlement evidence, evidence-based confidence, allowlist and symlink-guard concepts |
+| [Freemacsoft AppCleaner](https://freemacsoft.net/appcleaner/) | Closed-source freeware (no public source license) | Drag-an-app-to-uninstall interaction, related-file review and protection concepts only; **no code, assets or rule data were used** |
 | [alienator88/Pearcleaner](https://github.com/alienator88/Pearcleaner) | Apache-2.0 + Commons Clause (source-available) | Uninstall flow, Finder-extension entry, privileged-removal UX, undo concepts |
 | [AlexTkDev/MacOSCleaner](https://github.com/AlexTkDev/MacOSCleaner) | Custom source-available (see upstream) | Quit → `launchd bootout` → Trash pipeline, single-prompt privileged deletion |
 | [velofy/mac-uninstaller](https://github.com/velofy/mac-uninstaller) | MIT | Trash-only uninstaller baseline |
