@@ -1,3 +1,18 @@
+## [1.7.0] - 2026-12-14
+### Added
+- **Duplicate files**: scans `~/Downloads`, `~/Documents`, `~/Desktop`, `~/Pictures`, `~/Movies`, `~/Music` for byte-identical files (size → 16 KB SHA-256 prefix → full SHA-256), keeps one copy per group by default and lets you review every path before moving the rest to the Trash.
+- **Duplicate photos**: exact duplicates by the same staged hash; an optional **similar photos (beta)** pass uses dHash + aHash with aspect-ratio guard and marks every extra hit as review-only.
+- Every group defaults to keeping one item (largest / earliest); deleting still goes through the Trash and the 30-day undo journal.
+
+### Changed
+- Duplicate detection runs in the background with progress events; protected apps, bundles and directories are excluded.
+- `README` and `THIRD_PARTY_NOTICES` updated: duplicate heuristics were written locally, with Czkawka/fclones listed only as algorithm inspiration (no code copied).
+
+## [1.6.0] - 2026-12-14
+### Added
+- Protection list for apps, Bundle IDs and folders; protected items are skipped by scan, clean and uninstall.
+- Optional Spotlight evidence for Deep uninstall matching, capped at 6 review-only candidates.
+
 # Changelog
 
 All notable changes to Sweep are documented here. The format follows Keep a Changelog; versions follow SemVer.

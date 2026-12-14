@@ -93,12 +93,13 @@
     route: 'overview', boot: null, settings: null, scan: null, scanning: false,
     apps: null, app: null, detail: null, leftSel: new Set(), sel: new Set(),
     space: null, big: null, threshold: GB, bsel: new Set(), groups: null,
-    lsel: new Set(), live: 0, expanded: new Set(), setSection: 'scan', appPct: 0, appPhase: '', appsLoading: false
+    lsel: new Set(), live: 0, expanded: new Set(), setSection: 'scan', appPct: 0, appPhase: '', appsLoading: false,
+    dupes: null, dupMode: 'files', dupSel: new Set(), dupLoading: false, dupSimilar: false
   };
 
   const navItems = [
     ['overview', '概览', 'chart'], ['clean', '智能清理', 'bolt'], ['uninstall', '卸载应用', 'trash'],
-    ['space', '空间分析', 'chart'], ['bigfiles', '大文件', 'file']
+    ['space', '空间分析', 'chart'], ['dupes', '重复项', 'file'], ['bigfiles', '大文件', 'file']
   ];
 
   function renderNav() {
@@ -124,7 +125,7 @@
   let overlayProgress = null;
   function onProgress(p) {
     S.live = p.bytes || S.live;
-    const phases = { uninstall: '读取应用', space: '统计目录', bigfiles: '查找大文件' };
+    const phases = { uninstall: '读取应用', space: '统计目录', bigfiles: '查找大文件', dupes: S.dupMode === 'photos' ? '重复照片' : '重复文件' };
     if (S.route && phases[S.route] === p.phase) {
       if (p.count > 1) S.loadPct = Math.max(S.loadPct || 0, ((p.index + 1) / p.count) * 0.96);
       if (p.path) S.loadPhase = (p.phase === '读取应用' ? '正在读取 ' : p.phase === '统计目录' ? '正在统计 ' : '正在扫描 ') + p.path;
@@ -424,7 +425,7 @@
     S.loadTarget = target;
     if (S.loadTimer) return;
     S.loadPct = 0;
-    S.loadPhase = target === 'uninstall' ? '正在读取 /Applications…' : target === 'space' ? '正在统计目录大小…' : '正在扫描用户目录…';
+    S.loadPhase = target === 'uninstall' ? '正在读取 /Applications…' : target === 'space' ? '正在统计目录大小…' : target === 'dupes' ? '正在比对重复项…' : '正在扫描用户目录…';
     S.loadTimer = setInterval(() => {
       if (!document.getElementById('loadWater')) { clearInterval(S.loadTimer); S.loadTimer = null; return; }
       S.loadPct = Math.min(0.93, (S.loadPct || 0) + (0.93 - (S.loadPct || 0)) * 0.055);
@@ -616,6 +617,49 @@
   }
   const catColor = c => ({ app: '#4f46e5', system: '#0e9f6e', doc: '#b45309', media: '#3b82f6', other: '#9a9daa' }[c] || '#9a9daa');
 
+  // ---------- duplicates ----------
+  async function ensureDupes(force = false) {
+    if (!force && S.dupes && S.dupes.mode === S.dupMode && S.dupesSimilar === (S.dupMode === 'photos' && S.dupSimilar)) return;
+    if (S.dupLoading) return;
+    S.dupLoading = true;
+    startLoad('dupes');
+    try {
+      S.dupes = await cmd('duplicates', { mode: S.dupMode, minSizeMB: 1, similar: S.dupMode === 'photos' && S.dupSimilar });
+      S.dupesSimilar = S.dupMode === 'photos' && S.dupSimilar;
+      S.dupSel = new Set();
+      (S.dupes.groups || []).forEach(g => g.items.forEach(it => { if (!it.keep) S.dupSel.add(it.path); }));
+    } catch (e) { toast(e.message); }
+    stopLoad(); S.dupLoading = false;
+    render();
+  }
+  function dupesView() {
+    if (!S.dupes) { if (!S.dupLoading) setTimeout(() => ensureDupes(), 30); return loadingView(S.dupMode === 'photos' ? '正在查找重复照片' : '正在查找重复文件', '按大小 → 前缀 → 完整哈希逐级比对'); }
+    const d = S.dupes, groups = d.groups || [];
+    const sel = S.dupSel.size;
+    const selB = groups.reduce((sum, g) => sum + g.items.reduce((s, it) => s + (it.keep ? 0 : (S.dupSel.has(it.path) ? it.bytes : 0)), 0), 0);
+    const cards = groups.map((g, gi) => {
+      const isPhoto = g.kind === 'photos';
+      const rows = g.items.map(it => `<div class="duprow ${it.keep ? 'keep' : ''}">
+        ${it.thumb ? `<img class="dthumb" src="data:image/jpeg;base64,${it.thumb}" alt="">` : `<span class="dico">${isPhoto ? icon('image','#3b82f6',14) : icon('file','#6f7280',14)}</span>`}
+        <div class="dtx"><b>${esc(it.name)}</b><span>${esc(it.path)}${it.width ? ` · ${it.width}×${it.height}` : ''}</span></div>
+        ${it.keep ? '<span class="tag keep">保留</span>' : `<span class="chk ${S.dupSel.has(it.path) ? 'on' : ''}" data-dup="${esc(it.path)}"></span>`}
+        <span class="bytes">${fmt(it.bytes)}</span>
+      </div>`).join('');
+      return `<div class="card dupcard"><div class="duph"><b>${isPhoto ? (S.dupSimilar ? '相似照片' : '相同照片') : '相同文件'} · ${g.count} 份</b><span>${fmt(g.bytes)} 可释放</span></div>${rows}</div>`;
+    }).join('');
+    return `<div class="pagehead"><div><div class="kicker">DUPLICATES · 重复项</div>
+      <div class="num">${groups.length}<i>组 · 可释放 ${fmt(d.totalBytes)}</i></div>
+      <div class="meta">扫描 ${(d.files || 0).toLocaleString()} 个文件 · 耗时 ${(d.elapsed || 0).toFixed(1)}s · 每组默认保留 1 份</div></div>
+      <div class="spacer"></div>
+      <div class="tiers">${[['files','重复文件'],['photos','重复照片']].map(([k,l]) => `<span class="${S.dupMode === k ? 'on' : ''}" data-dupmode="${k}">${l}</span>`).join('')}</div>
+      ${S.dupMode === 'photos' ? `<label class="check"><input type="checkbox" data-dupsimilar ${S.dupSimilar ? 'checked' : ''}> 包含相似照片 <em>beta</em></label>` : ''}
+      <button class="btn ghost" data-act="dup-rescan">重新扫描</button></div>
+      <div class="dupacts"><span class="pill g"><i class="dot"></i>已选 ${sel} 项 · ${fmt(selB)}</span><span class="spacer"></span>
+        <button class="btn ghost" data-act="dup-keep">只留每组 1 份</button><button class="btn ghost" data-act="dup-none">取消选择</button>
+        <button class="btn primary" data-act="dup-clean" ${sel ? '' : 'disabled'}>清理已选 ${sel} 项</button></div>
+      <div class="duplist">${cards || `<div class="empty">没有发现${S.dupMode === 'photos' ? (S.dupSimilar ? '相似照片' : '重复照片') : '重复文件'}</div>`}</div>`;
+  }
+
   // ---------- big files ----------
   async function ensureBig(force = false) {
     if (!force && S.big) return;
@@ -773,6 +817,7 @@
     else if (S.route === 'uninstall') v.innerHTML = uninstallView();
     else if (S.route === 'leftovers') v.innerHTML = leftoversView();
     else if (S.route === 'space') v.innerHTML = spaceView();
+    else if (S.route === 'dupes') v.innerHTML = dupesView();
     else if (S.route === 'bigfiles') v.innerHTML = bigView();
     else v.innerHTML = settingsView();
     if (S.scanning && !$('#scanOverlay') && S.route === 'overview') { /* silent scan */ }
@@ -785,11 +830,12 @@
     if (route === 'leftovers') ensureLeftovers();
     if (route === 'space') ensureSpace();
     if (route === 'bigfiles') ensureBig();
+    if (route === 'dupes') ensureDupes();
   }
 
   // ---------- events ----------
   document.addEventListener('click', async e => {
-    const t = e.target.closest('[data-route],[data-toggle-cat],[data-goto-clean],[data-act],[data-app],[data-left],[data-group],[data-bsel],[data-lsel],[data-th],[data-btype],[data-prow],[data-quick],[data-reveal],[data-openfile],[data-setting],[data-step],[data-setsec],[data-remove-ex],[data-undo],[data-close-overlay],[data-cancel-scan],[data-check-update],[data-tier]');
+    const t = e.target.closest('[data-route],[data-toggle-cat],[data-goto-clean],[data-act],[data-app],[data-left],[data-group],[data-bsel],[data-lsel],[data-th],[data-btype],[data-prow],[data-quick],[data-reveal],[data-openfile],[data-setting],[data-step],[data-setsec],[data-remove-ex],[data-undo],[data-close-overlay],[data-cancel-scan],[data-check-update],[data-tier],[data-dup],[data-dupmode]');
     if (!t) return;
     if (t.dataset.route) return go(t.dataset.route);
     if (t.dataset.checkUpdate !== undefined) {
@@ -876,6 +922,11 @@
     if (t.dataset.removeEx) {
       const r = await cmd('settings', { patch: { removeExcluded: t.dataset.removeEx } }); S.settings = r.settings; return render();
     }
+    if (t.dataset.dupmode) { S.dupMode = t.dataset.dupmode; S.dupes = null; S.dupSel.clear(); render(); ensureDupes(true); return; }
+    if (t.dataset.dup) { if (S.dupSel.has(t.dataset.dup)) S.dupSel.delete(t.dataset.dup); else S.dupSel.add(t.dataset.dup); return render(); }
+    if (t.dataset.dupsimilar !== undefined) {
+      S.dupSimilar = t.checked; S.dupes = null; ensureDupes(true); return;
+    }
     if (t.dataset.act === 'appdata') {
       const apps = (S.appData && S.appData.apps) || [];
       const rows = apps.slice(0, 12).map(a => `<div style="display:flex;justify-content:space-between;gap:16px;padding:6px 0;border-top:1px solid rgba(24,28,44,.06)"><span>${esc(a.title)}</span><b>${fmt(a.bytes)}</b></div>`).join('');
@@ -956,6 +1007,23 @@
         if (!S.app) return;
         const s2 = await cmd('settings', { patch: { addProtectedBundle: S.app.bundleId } });
         S.settings = s2.settings; S.app = null; S.detail = null; S.apps = null; toast('已加入保护列表'); render(); break;
+      }
+      case 'dup-keep': {
+        S.dupSel = new Set();
+        (S.dupes.groups || []).forEach(g => g.items.forEach(it => { if (!it.keep) S.dupSel.add(it.path); }));
+        render(); break;
+      }
+      case 'dup-none': S.dupSel.clear(); render(); break;
+      case 'dup-rescan': S.dupes = null; ensureDupes(true); break;
+      case 'dup-clean': {
+        const paths = Array.from(S.dupSel);
+        if (!paths.length) return;
+        confirmModal({ title: '清理重复项', body: `将把 ${paths.length} 项移入废纸篓，每组保留一份，30 天内可撤销。`, ok: '清理', onOk: async () => {
+          showBusy('正在清理重复项');
+          try { const r = await cmd('trashPaths', { paths }); hideBusy(); doneOverlay(r, '重复项已清理'); S.dupes = null; S.dupSel.clear(); ensureDupes(true); }
+          catch (err) { hideBusy(); toast(err.message); }
+        }});
+        break;
       }
       case 'privacy': cmd('openPrivacy'); break;
       case 'refresh': startScan(); break;
@@ -1056,6 +1124,7 @@
         return res({ settings, disk: { total:512*GB, used:318.6*GB, free:193.4*GB } });
       }
       if (name === 'pickFolder') return res({ path:'~/Projects/客户项目' });
+      if (name === 'duplicates') return res({ groups: [], files: 0, totalBytes: 0, elapsed: 0.1, mode: args.mode });
       if (name === 'quickLook' || name === 'openFile' || name === 'reveal') return res({ ok: true });
       return res({});
     });

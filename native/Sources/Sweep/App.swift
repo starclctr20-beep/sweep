@@ -106,6 +106,16 @@ final class Bridge: NSObject, WKScriptMessageHandler {
                 let r = self.engine.bigFiles(threshold: th, cancel: token) { p in self.event("progress", p) }
                 self.replyOnMain(id, r)
             }
+        case "duplicates":
+            let mode = (args["mode"] as? String) ?? "files"
+            let minMB = (args["minSizeMB"] as? Int) ?? 1
+            let similar = (args["similar"] as? Bool) ?? false
+            queue.async {
+                let token = CancelToken()
+                let r = self.engine.duplicates(mode: mode, minSize: Int64(minMB) * 1024 * 1024,
+                                               similar: similar, cancel: token) { p in self.event("progress", p) }
+                self.replyOnMain(id, r)
+            }
         case "quickLook":
             let paths = args["paths"] as? [String] ?? []
             let urls = paths.map { URL(fileURLWithPath: $0) }

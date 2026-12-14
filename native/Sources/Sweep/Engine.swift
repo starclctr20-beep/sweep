@@ -1,5 +1,8 @@
 import Foundation
 import AppKit
+import CryptoKit
+import ImageIO
+import CoreGraphics
 
 struct Settings: Codable {
     var autoScan = true
@@ -649,6 +652,261 @@ final class Engine {
              "count": e.items.count, "permanent": e.permanent,
              "bytes": e.items.reduce(0) { $0 + $1.bytes }, "undone": e.undone]
         }
+    }
+
+    // MARK: - duplicates
+
+    private func duplicateRoots(_ mode: String) -> [URL] {
+        let names = mode == "photos"
+            ? ["Pictures", "Downloads", "Desktop", "Documents", "Movies"]
+            : ["Downloads", "Documents", "Desktop", "Pictures", "Movies", "Music"]
+        return names.map { home.appendingPathComponent($0) }
+    }
+
+    private func isPhotoPath(_ u: URL) -> Bool {
+        ["jpg", "jpeg", "png", "heic", "heif", "tif", "tiff", "gif", "bmp", "webp"].contains(u.pathExtension.lowercased())
+    }
+
+    private func enumeratedFiles(_ roots: [URL], minSize: Int64, photosOnly: Bool) -> [URL] {
+        var out: [URL] = []
+        let keys: [URLResourceKey] = [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]
+        for root in roots {
+            guard let en = fm.enumerator(at: root, includingPropertiesForKeys: keys,
+                                         options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { continue }
+            for case let u as URL in en {
+                if u.path.contains(".photoslibrary") { continue }
+                guard let v = try? u.resourceValues(forKeys: Set(keys)) else { continue }
+                if v.isSymbolicLink == true || v.isRegularFile != true { continue }
+                let size = Int64(v.fileSize ?? 0)
+                if size < minSize { continue }
+                if photosOnly && !isPhotoPath(u) { continue }
+                out.append(u)
+                if out.count >= 40_000 { return out }
+            }
+        }
+        return out
+    }
+
+    private func sha256Prefix(_ url: URL, bytes: Int) -> String? {
+        guard let h = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? h.close() }
+        let d = (try? h.read(upToCount: bytes)) ?? Data()
+        guard !d.isEmpty else { return nil }
+        return SHA256.hash(data: d).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private func sha256Full(_ url: URL) -> String? {
+        guard let h = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? h.close() }
+        var hasher = SHA256()
+        while true {
+            guard let d = try? h.read(upToCount: 1 << 20), !d.isEmpty else { break }
+            hasher.update(data: d)
+        }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
+    func duplicates(mode: String, minSize: Int64, similar: Bool, cancel: CancelToken, progress: ([String: Any]) -> Void) -> [String: Any] {
+        let t0 = Date()
+        if mode == "photos" { return photoDuplicates(minSize: minSize, similar: similar, cancel: cancel, progress: progress, started: t0) }
+        return fileDuplicates(minSize: minSize, cancel: cancel, progress: progress, started: t0)
+    }
+
+    private func fileDuplicates(minSize: Int64, cancel: CancelToken, progress: ([String: Any]) -> Void, started: Date) -> [String: Any] {
+        let files = enumeratedFiles(duplicateRoots("files"), minSize: minSize, photosOnly: false)
+        progress(["phase": "重复文件", "path": "按大小分组", "index": 0, "count": files.count])
+        var bySize: [Int64: [URL]] = [:]
+        for u in files {
+            let key = (try? u.resourceValues(forKeys: [.fileSizeKey]))?.fileSize.map(Int64.init) ?? 0
+            if key > 0 { bySize[key, default: []].append(u) }
+        }
+        var candidates: [(Int64, [URL])] = bySize.compactMap { k, v in v.count > 1 ? (k, v) : nil }
+        candidates.sort { $0.0 > $1.0 }
+        var stage: [String: [URL]] = [:]
+        for (size, list) in candidates {
+            if cancel.cancelled { break }
+            for u in list {
+                if let p = sha256Prefix(u, bytes: 16 * 1024) {
+                    stage["\(size):\(p)", default: []].append(u)
+                }
+            }
+        }
+        var groups: [[String: Any]] = []
+        var scanned = 0
+        for (_, list) in stage where list.count > 1 {
+            if cancel.cancelled { break }
+            var byHash: [String: [URL]] = [:]
+            for u in list {
+                if cancel.cancelled { break }
+                if let h = sha256Full(u) { byHash[h, default: []].append(u) }
+            }
+            for (h, urls) in byHash where urls.count > 1 {
+                scanned += urls.count
+                let size = (try? urls[0].resourceValues(forKeys: [.fileSizeKey]))?.fileSize.map(Int64.init) ?? 0
+                let sorted = urls.sorted { a, b in
+                    let ma = (try? a.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+                    let mb = (try? b.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+                    return ma < mb
+                }
+                var items: [[String: Any]] = []
+                for (i, u) in sorted.enumerated() {
+                    let m = (try? u.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+                    items.append(["name": u.lastPathComponent, "path": u.path, "bytes": size,
+                                  "mtime": m.map { Int($0.timeIntervalSince1970) } ?? 0,
+                                  "keep": i == 0])
+                }
+                groups.append(["id": h, "kind": "files", "count": urls.count,
+                               "total": size * Int64(urls.count), "bytes": size * Int64(urls.count - 1),
+                               "items": items])
+            }
+        }
+        groups.sort { ($0["bytes"] as? Int64 ?? 0) > ($1["bytes"] as? Int64 ?? 0) }
+        if groups.count > 300 { groups = Array(groups.prefix(300)) }
+        let recover = groups.reduce(Int64(0)) { $0 + ($1["bytes"] as? Int64 ?? 0) }
+        return ["groups": groups, "files": scanned, "totalBytes": recover,
+                "elapsed": Date().timeIntervalSince(started), "mode": "files"]
+    }
+
+    private func dHashAndAHash(_ url: URL) -> (UInt64, UInt64, Int, Int)? {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceThumbnailMaxPixelSize: 128,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceShouldCache: false
+              ] as CFDictionary) else { return nil }
+        let w = 9, h = 8
+        var gray = [UInt8](repeating: 0, count: w * h)
+        let cs = CGColorSpaceCreateDeviceGray()
+        guard let ctx = CGContext(data: &gray, width: w, height: h, bitsPerComponent: 8,
+                                  bytesPerRow: w, space: cs, bitmapInfo: 0) else { return nil }
+        ctx.interpolationQuality = .low
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        var d: UInt64 = 0
+        var idx = 0
+        for y in 0..<8 {
+            for x in 0..<8 {
+                if gray[y * w + x] < gray[y * w + x + 1] { d |= (1 << UInt64(idx)) }
+                idx += 1
+            }
+        }
+        var sum: UInt64 = 0
+        for y in 0..<8 { for x in 0..<8 { sum += UInt64(gray[y * w + x]) } }
+        let avg = UInt8(clamping: Int(sum / 64))
+        var a: UInt64 = 0
+        idx = 0
+        for y in 0..<8 { for x in 0..<8 { if gray[y * w + x] >= avg { a |= (1 << UInt64(idx)) }; idx += 1 } }
+        return (d, a, cg.width, cg.height)
+    }
+
+    private func photoDuplicates(minSize: Int64, similar: Bool, cancel: CancelToken, progress: ([String: Any]) -> Void, started: Date) -> [String: Any] {
+        if !similar {
+            let files = enumeratedFiles(duplicateRoots("photos"), minSize: max(minSize, 64 * 1024), photosOnly: true)
+            var bySize: [Int64: [URL]] = [:]
+            for u in files {
+                let size = (try? u.resourceValues(forKeys: [.fileSizeKey]))?.fileSize.map(Int64.init) ?? 0
+                if size > 0 { bySize[size, default: []].append(u) }
+            }
+            var stage: [String: [URL]] = [:]
+            for (size, list) in bySize where list.count > 1 {
+                for u in list { if let p = sha256Prefix(u, bytes: 16 * 1024) { stage["\(size):\(p)", default: []].append(u) } }
+            }
+            var groups: [[String: Any]] = []
+            for (_, list) in stage where list.count > 1 {
+                var byHash: [String: [URL]] = [:]
+                for u in list { if let h = sha256Full(u) { byHash[h, default: []].append(u) } }
+                for (h, urls) in byHash where urls.count > 1 {
+                    let size = (try? urls[0].resourceValues(forKeys: [.fileSizeKey]))?.fileSize.map(Int64.init) ?? 0
+                    var items: [[String: Any]] = []
+                    for (i, u) in urls.enumerated() {
+                        var it: [String: Any] = ["name": u.lastPathComponent, "path": u.path, "bytes": size, "keep": i == 0]
+                        if i < 6 { it["thumb"] = photoThumb(u) }
+                        items.append(it)
+                    }
+                    groups.append(["id": h, "kind": "photos", "count": urls.count, "total": size * Int64(urls.count),
+                                   "bytes": size * Int64(urls.count - 1), "items": items])
+                }
+            }
+            groups.sort { ($0["bytes"] as? Int64 ?? 0) > ($1["bytes"] as? Int64 ?? 0) }
+            let recover = groups.reduce(Int64(0)) { $0 + ($1["bytes"] as? Int64 ?? 0) }
+            return ["groups": groups, "files": files.count, "totalBytes": recover,
+                    "elapsed": Date().timeIntervalSince(started), "mode": "photos"]
+        }
+        let files = enumeratedFiles(duplicateRoots("photos"), minSize: max(minSize, 64 * 1024), photosOnly: true)
+        var prints: [(URL, UInt64, UInt64, Int, Int, Int64)] = []
+        for (i, u) in files.enumerated() {
+            if cancel.cancelled { break }
+            if i % 40 == 0 { progress(["phase": "重复照片", "path": "计算图片指纹", "index": i, "count": files.count]) }
+            autoreleasepool {
+                guard let h = dHashAndAHash(u) else { return }
+                let size = (try? u.resourceValues(forKeys: [.fileSizeKey]))?.fileSize.map(Int64.init) ?? 0
+                prints.append((u, h.0, h.1, h.2, h.3, size))
+            }
+        }
+        let n = prints.count
+        guard n > 1 else { return ["groups": [], "files": n, "totalBytes": Int64(0),
+                                  "elapsed": Date().timeIntervalSince(started), "mode": "photos"] }
+        var parent = (0..<n).map { $0 }
+        func find(_ x: Int) -> Int { var x = x; while parent[x] != x { parent[x] = parent[parent[x]]; x = parent[x] }; return x }
+        func union(_ a: Int, _ b: Int) { let ra = find(a), rb = find(b); if ra != rb { parent[rb] = ra } }
+        for i in 0..<n {
+            if cancel.cancelled { break }
+            if i % 20 == 0 { progress(["phase": "重复照片", "path": "比对相似度", "index": i, "count": n]) }
+            let a = prints[i]
+            let ar = Double(a.3) / Double(max(1, a.4))
+            for j in (i + 1)..<n {
+                let b = prints[j]
+                let br = Double(b.3) / Double(max(1, b.4))
+                if abs(ar - br) > 0.03 { continue }
+                let dd = (a.1 ^ b.1).nonzeroBitCount
+                let da = (a.2 ^ b.2).nonzeroBitCount
+                if dd <= 3 && da <= 4 { union(i, j) }
+            }
+        }
+        var buckets: [Int: [Int]] = [:]
+        for i in 0..<n { buckets[find(i), default: []].append(i) }
+        var groups: [[String: Any]] = []
+        for (_, idxs) in buckets where idxs.count > 1 {
+            let ordered = idxs.sorted { a, b in
+                let pa = prints[a].3 * prints[a].4, pb = prints[b].3 * prints[b].4
+                if pa != pb { return pa > pb }
+                let ma = (try? prints[a].0.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+                let mb = (try? prints[b].0.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+                return ma < mb
+            }
+            var items: [[String: Any]] = []
+            var total: Int64 = 0
+            for (k, idx) in ordered.enumerated() {
+                let p = prints[idx]
+                total += p.5
+                var item: [String: Any] = ["name": p.0.lastPathComponent, "path": p.0.path,
+                                           "bytes": p.5, "width": p.3, "height": p.4,
+                                           "keep": k == 0]
+                if k < 6 { item["thumb"] = photoThumb(p.0) }
+                items.append(item)
+            }
+            let best = prints[ordered[0]]
+            groups.append(["id": "p-\(best.1)-\(best.2)", "kind": "photos", "count": items.count,
+                           "total": total, "bytes": total - best.5, "items": items])
+        }
+        groups.sort { ($0["bytes"] as? Int64 ?? 0) > ($1["bytes"] as? Int64 ?? 0) }
+        if groups.count > 200 { groups = Array(groups.prefix(200)) }
+        let recover = groups.reduce(Int64(0)) { $0 + ($1["bytes"] as? Int64 ?? 0) }
+        return ["groups": groups, "files": n, "totalBytes": recover,
+                "elapsed": Date().timeIntervalSince(started), "mode": "photos"]
+    }
+
+    private func photoThumb(_ url: URL) -> String {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceThumbnailMaxPixelSize: 120,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceShouldCache: false
+              ] as CFDictionary) else { return "" }
+        let rep = NSBitmapImageRep(cgImage: cg)
+        let data = rep.representation(using: .jpeg, properties: [.compressionFactor: 0.65])
+        return data?.base64EncodedString() ?? ""
     }
 
     // MARK: - apps
