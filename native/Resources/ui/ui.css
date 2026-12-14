@@ -266,7 +266,8 @@ h1{font-size:13px;font-weight:600;margin:2px 0 0;letter-spacing:.01em}
 .water::after{opacity:.38;animation-duration:6s;transform:translateY(4px) scaleX(1.08)}
 @keyframes ripple{0%{transform:translateX(-6%) scaleY(.9)}50%{transform:translateX(6%) scaleY(1.08)}100%{transform:translateX(-6%) scaleY(.9)}}
 .orbring{position:absolute;inset:6px;border-radius:50%;border:1px solid rgba(255,255,255,.7);pointer-events:none}
-.orbpct{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-family:ui-serif,"New York",Georgia,"Songti SC",serif;font-size:28px;font-weight:600;color:#3b2f95;z-index:2}
+.orbpct{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-family:ui-serif,"New York",Georgia,"Songti SC",serif;font-size:28px;font-weight:600;color:#3b2f95;z-index:2;transition:color .3s}
+.orbpct.deep{color:#fff;text-shadow:0 1px 8px rgba(45,30,110,.35)}
 .prog i{position:relative;overflow:hidden;background:linear-gradient(90deg,#9a8bf9,#6854e4)}
 .prog i::after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.5),transparent);animation:shimmer 1.8s linear infinite}
 @keyframes shimmer{from{transform:translateX(-100%)}to{transform:translateX(100%)}}

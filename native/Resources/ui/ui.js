@@ -124,14 +124,11 @@
   let overlayProgress = null;
   function onProgress(p) {
     S.live = p.bytes || S.live;
-    if (p.phase === '读取应用' && S.route === 'uninstall' && !S.apps) {
-      const f = p.count ? (p.index + 1) / p.count : 0;
-      S.appPct = Math.max(S.appPct || 0, Math.min(0.98, f));
-      S.appPhase = p.path || '';
-      const w = $('#appWater'), pc = $('#appPct');
-      if (w) w.style.height = Math.round(S.appPct * 100) + '%';
-      if (pc) pc.textContent = Math.round(S.appPct * 100) + '%';
-      const ph = $('#appPhase'); if (ph && p.path) ph.textContent = '正在读取 ' + p.path;
+    const phases = { uninstall: '读取应用', space: '统计目录', bigfiles: '查找大文件' };
+    if (S.route && phases[S.route] === p.phase) {
+      if (p.count > 1) S.loadPct = Math.max(S.loadPct || 0, ((p.index + 1) / p.count) * 0.96);
+      if (p.path) S.loadPhase = (p.phase === '读取应用' ? '正在读取 ' : p.phase === '统计目录' ? '正在统计 ' : '正在扫描 ') + p.path;
+      loadPaint();
     }
     if ($('#scanOverlay')) updateScan(p);
   }
@@ -402,51 +399,59 @@
   async function ensureApps() {
     if (S.apps || S.appsLoading) return;
     S.appsLoading = true;
+    startLoad('uninstall');
     try {
       const r = await cmd('apps');
       S.apps = r.apps || [];
-      stopOrb();
+      stopLoad();
     } catch (e) {
       toast(e.message);
-      S.appPct = 0;
+      stopLoad();
     } finally {
       S.appsLoading = false;
     }
     render();
   }
-  function orbPaint() {
-    const w = document.getElementById('appWater'), pc = document.getElementById('appPct');
-    const v = Math.round((S.appPct || 0) * 100);
+  function loadPaint() {
+    const w = document.getElementById('loadWater'), pc = document.getElementById('loadPct');
+    const v = Math.round((S.loadPct || 0) * 100);
     if (w) w.style.height = v + '%';
-    if (pc) pc.textContent = v + '%';
+    if (pc) { pc.textContent = v + '%'; pc.classList.toggle('deep', v >= 45); }
+    const ph = document.getElementById('loadPhase');
+    if (ph && S.loadPhase) ph.textContent = S.loadPhase;
   }
-  function startOrb() {
-    if (S.orbTimer) return;
-    S.orbTimer = setInterval(() => {
-      if (S.apps || document.getElementById('appWater') == null) { clearInterval(S.orbTimer); S.orbTimer = null; return; }
-      S.appPct = Math.min(0.93, (S.appPct || 0) + (0.93 - (S.appPct || 0)) * 0.06);
-      orbPaint();
-    }, 260);
+  function startLoad(target) {
+    S.loadTarget = target;
+    if (S.loadTimer) return;
+    S.loadPct = 0;
+    S.loadPhase = target === 'uninstall' ? '正在读取 /Applications…' : target === 'space' ? '正在统计目录大小…' : '正在扫描用户目录…';
+    S.loadTimer = setInterval(() => {
+      if (!document.getElementById('loadWater')) { clearInterval(S.loadTimer); S.loadTimer = null; return; }
+      S.loadPct = Math.min(0.93, (S.loadPct || 0) + (0.93 - (S.loadPct || 0)) * 0.055);
+      loadPaint();
+    }, 240);
   }
-  function stopOrb() {
-    if (S.orbTimer) { clearInterval(S.orbTimer); S.orbTimer = null; }
-    S.appPct = 1; orbPaint();
+  function stopLoad() {
+    if (S.loadTimer) { clearInterval(S.loadTimer); S.loadTimer = null; }
+    S.loadPct = 1; loadPaint();
+  }
+  function loadingView(title, sub) {
+    return `<div class="empty orbload">
+      <div class="orb">
+        <div class="water" id="loadWater" style="height:${Math.round((S.loadPct || 0) * 100)}%"></div>
+        <div class="orbring"></div>
+        <div class="orbpct" id="loadPct">${Math.round((S.loadPct || 0) * 100)}%</div>
+      </div>
+      <b>${title}</b>
+      <span id="loadPhase">${esc(S.loadPhase || sub || '')}</span>
+      <span class="orbsub">只读取大小与元数据 · 不上传任何内容</span>
+    </div>`;
   }
 
   function uninstallView() {
     if (!S.apps) {
-      startOrb();
       if (!S.appsLoading) setTimeout(ensureApps, 50);
-      return `<div class="empty orbload">
-        <div class="orb">
-          <div class="water" id="appWater" style="height:${Math.round((S.appPct || 0) * 100)}%"></div>
-          <div class="orbring"></div>
-          <div class="orbpct" id="appPct">${Math.round((S.appPct || 0) * 100)}%</div>
-        </div>
-        <b>正在读取应用目录</b>
-        <span id="appPhase">正在读取 /Applications…</span>
-        <span class="orbsub">只读取 Bundle 信息与大小，不上传任何内容</span>
-      </div>`;
+      return loadingView('正在读取应用目录', '正在读取 /Applications…');
     }
     const q = (S.q || '').toLowerCase();
     const apps = S.apps.filter(a => !q || a.name.toLowerCase().includes(q) || a.bundleId.toLowerCase().includes(q));
@@ -580,12 +585,15 @@
 
   // ---------- space ----------
   async function ensureSpace() {
-    if (S.space) return;
+    if (S.space || S.spaceLoading) return;
+    S.spaceLoading = true;
+    startLoad('space');
     try { S.space = await cmd('space'); } catch (e) { toast(e.message); }
+    stopLoad(); S.spaceLoading = false;
     render();
   }
   function spaceView() {
-    if (!S.space) { setTimeout(ensureSpace, 50); return `<div class="empty"><span class="spinner"></span>正在统计目录大小…</div>`; }
+    if (!S.space) { if (!S.spaceLoading) setTimeout(ensureSpace, 50); return loadingView('正在统计目录大小', '逐个目录累计占用…'); }
     const sp = S.space, disk = sp.disk, used = disk.used;
     const cats = sp.categories || [];
     const max = Math.max(...(sp.folders || []).map(f => f.bytes), 1);
@@ -611,8 +619,9 @@
   async function ensureBig() {
     if (S.bigLoading) return;
     S.bigLoading = true;
+    startLoad('bigfiles');
     try { S.big = await cmd('bigFiles', { threshold: S.threshold }); } catch (e) { toast(e.message); }
-    S.bigLoading = false;
+    stopLoad(); S.bigLoading = false;
     render();
     if (S.big && !S.big.meta) {
       const paths = (S.big.files || []).slice(0, 120).map(f => f.path);
@@ -669,7 +678,7 @@
     return parts[parts.length - 1] || '用户目录';
   }
   function bigView() {
-    if (!S.big) { setTimeout(ensureBig, 50); return `<div class="empty"><span class="spinner"></span>正在查找大文件…</div>`; }
+    if (!S.big) { if (!S.bigLoading) setTimeout(ensureBig, 50); return loadingView('正在查找大文件', '扫描用户目录，筛出超过阈值的文件…'); }
     const all = (S.big.files || []).slice(0, 800);
     const typeCount = new Map();
     all.forEach(f => { const t = bigType(f); const o = typeCount.get(t) || { n: 0, bytes: 0 }; o.n++; o.bytes += f.bytes; typeCount.set(t, o); });

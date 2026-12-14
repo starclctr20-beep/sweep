@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSION="1.5.1"
+VERSION="1.5.2"
 APP="build/Sweep.app"
 DIST="dist"
 WITH_DMG="${1:-}"
