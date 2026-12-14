@@ -2,7 +2,15 @@
 
 All notable changes to Sweep are documented here. The format follows Keep a Changelog; versions follow SemVer.
 
-## [1.4.0] - 2026-12-14
+## [1.5.0] - 2026-12-14
+### Added
+- Water-fill loading orb for `Reading applications`: rising liquid level, ripple surface and live percentage driven by the real app count, with a calm estimate if the bridge is slow.
+- Shimmer wave on scan progress bars so long scans feel alive instead of frozen.
+
+### Changed
+- Loading no longer uses a bare spinner for the uninstall list; it shows what file is being read and why.
+
+ - 2026-12-14
 ### Added
 - Drag-and-drop uninstall: drop any `.app` on the window to open its review sheet.
 - Uninstall matching tiers: **Strict** (identifier only), **Enhanced** (identifier + name + containers), **Deep** (application groups, Team ID containers and vendor heuristics; extra hits marked **needs confirmation** and unchecked by default).

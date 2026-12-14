@@ -93,7 +93,7 @@
     route: 'overview', boot: null, settings: null, scan: null, scanning: false,
     apps: null, app: null, detail: null, leftSel: new Set(), sel: new Set(),
     space: null, big: null, threshold: GB, bsel: new Set(), groups: null,
-    lsel: new Set(), live: 0, expanded: new Set(), setSection: 'scan'
+    lsel: new Set(), live: 0, expanded: new Set(), setSection: 'scan', appPct: 0, appPhase: ''
   };
 
   const navItems = [
@@ -124,6 +124,15 @@
   let overlayProgress = null;
   function onProgress(p) {
     S.live = p.bytes || S.live;
+    if (p.phase === '读取应用' && S.route === 'uninstall' && !S.apps) {
+      const f = p.count ? (p.index + 1) / p.count : 0;
+      S.appPct = Math.max(S.appPct || 0, Math.min(0.98, f));
+      S.appPhase = p.path || '';
+      const w = $('#appWater'), pc = $('#appPct');
+      if (w) w.style.height = Math.round(S.appPct * 100) + '%';
+      if (pc) pc.textContent = Math.round(S.appPct * 100) + '%';
+      const ph = $('#appPhase'); if (ph && p.path) ph.textContent = '正在读取 ' + p.path;
+    }
     if ($('#scanOverlay')) updateScan(p);
   }
   async function startScan(silent = false) {
@@ -392,14 +401,44 @@
   // ---------- uninstall ----------
   async function ensureApps() {
     if (S.apps) return;
-    try { const r = await cmd('apps'); S.apps = r.apps || []; }
+    S.appPct = 0; S.appPhase = '';
+    try { const r = await cmd('apps'); S.apps = r.apps || []; stopOrb(); }
     catch (e) { toast(e.message); }
     render();
   }
+  function orbPaint() {
+    const w = document.getElementById('appWater'), pc = document.getElementById('appPct');
+    const v = Math.round((S.appPct || 0) * 100);
+    if (w) w.style.height = v + '%';
+    if (pc) pc.textContent = v + '%';
+  }
+  function startOrb() {
+    if (S.orbTimer) return;
+    S.orbTimer = setInterval(() => {
+      if (S.apps || document.getElementById('appWater') == null) { clearInterval(S.orbTimer); S.orbTimer = null; return; }
+      S.appPct = Math.min(0.93, (S.appPct || 0) + (0.93 - (S.appPct || 0)) * 0.06);
+      orbPaint();
+    }, 260);
+  }
+  function stopOrb() {
+    if (S.orbTimer) { clearInterval(S.orbTimer); S.orbTimer = null; }
+    S.appPct = 1; orbPaint();
+  }
+
   function uninstallView() {
     if (!S.apps) {
+      startOrb();
       setTimeout(ensureApps, 50);
-      return `<div class="empty"><span class="spinner"></span>正在读取 /Applications…</div>`;
+      return `<div class="empty orbload">
+        <div class="orb">
+          <div class="water" id="appWater" style="height:${Math.round((S.appPct || 0) * 100)}%"></div>
+          <div class="orbring"></div>
+          <div class="orbpct" id="appPct">${Math.round((S.appPct || 0) * 100)}%</div>
+        </div>
+        <b>正在读取应用目录</b>
+        <span id="appPhase">正在读取 /Applications…</span>
+        <span class="orbsub">只读取 Bundle 信息与大小，不上传任何内容</span>
+      </div>`;
     }
     const q = (S.q || '').toLowerCase();
     const apps = S.apps.filter(a => !q || a.name.toLowerCase().includes(q) || a.bundleId.toLowerCase().includes(q));
